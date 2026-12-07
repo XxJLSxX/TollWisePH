@@ -1,0 +1,297 @@
+# SLEX with Skyway Stage 1/2 and MCX: one integrated closed system in the TRB matrix.
+# Pair lines: ENTRY | EXIT | class1 | class2 | class3. FREE = 0. Lookups also try the reverse pair.
+# NOTE: A second tranche increase took effect 1 July 2026 (TopGear: Alabang–Calamba Class 1 now ₱137 vs ₱126 here).
+# These February 2026 values are therefore slightly low. Replace them when the July 2026 matrix is available.
+system: slex
+expressway: SLEX / Skyway
+rfid: Autosweep
+type: CLOSED
+estimated: true
+source: TRB toll matrix as of February 2026, via expressway.ph/toll-matrix/slex (retrieved 2026-12-04); July 2026 increase not yet included
+
+pairs
+Bicutan | Buendia | 72 | 145 | 218
+NAIAX | Buendia | 0 | 0 | 0
+Sucat | Buendia | 118 | 237 | 356
+Alabang | Buendia | 164 | 329 | 493
+MCX | Buendia | 208 | 418 | 626
+Susana Heights | Buendia | 185 | 371 | 556
+San Pedro | Buendia | 192 | 385 | 577
+Southwoods | Buendia | 210 | 420 | 630
+Carmona | Buendia | 216 | 434 | 650
+Mamplasan | Buendia | 228 | 457 | 685
+Sta. Rosa | Buendia | 239 | 478 | 717
+ABI/Greenfield | Buendia | 253 | 508 | 761
+Cabuyao | Buendia | 263 | 527 | 790
+Silangan | Buendia | 269 | 540 | 809
+Calamba | Buendia | 290 | 582 | 872
+Bicutan | C-5 | 49 | 98 | 147
+Sucat | C-5 | 84 | 168 | 252
+Alabang | C-5 | 118 | 237 | 356
+Filinvest | C-5 | 124 | 248 | 373
+MCX | C-5 | 162 | 326 | 489
+Susana Heights | C-5 | 139 | 279 | 419
+San Pedro | C-5 | 146 | 293 | 440
+Southwoods | C-5 | 164 | 328 | 493
+Carmona | C-5 | 170 | 342 | 513
+Mamplasan | C-5 | 182 | 365 | 548
+Sta. Rosa | C-5 | 193 | 386 | 580
+ABI/Greenfield | C-5 | 207 | 416 | 624
+Cabuyao | C-5 | 217 | 435 | 653
+Silangan | C-5 | 223 | 448 | 672
+Calamba | C-5 | 244 | 490 | 735
+Bicutan | Amorsolo | 72 | 145 | 218
+NAIAX | Amorsolo | 0 | 0 | 0
+Sucat | Amorsolo | 118 | 237 | 356
+Alabang | Amorsolo | 164 | 329 | 493
+MCX | Amorsolo | 208 | 418 | 626
+Susana Heights | Amorsolo | 185 | 371 | 556
+San Pedro | Amorsolo | 192 | 385 | 577
+Southwoods | Amorsolo | 210 | 420 | 630
+Carmona | Amorsolo | 216 | 434 | 650
+Mamplasan | Amorsolo | 228 | 457 | 685
+Sta. Rosa | Amorsolo | 239 | 478 | 717
+ABI/Greenfield | Amorsolo | 253 | 508 | 761
+Cabuyao | Amorsolo | 263 | 527 | 790
+Silangan | Amorsolo | 269 | 540 | 809
+Calamba | Amorsolo | 290 | 582 | 872
+Magallanes | Bicutan | 49 | 98 | 147
+Buendia | Bicutan | 72 | 145 | 218
+C-5 | Bicutan | 49 | 98 | 147
+Amorsolo | Bicutan | 72 | 145 | 218
+Magallanes (Skyway) | Bicutan | 72 | 145 | 218
+NAIAX | Bicutan | 72 | 145 | 218
+Sucat | Bicutan | 34 | 69 | 104
+Alabang | Bicutan | 69 | 138 | 208
+Filinvest | Bicutan | 75 | 149 | 225
+MCX | Bicutan | 113 | 227 | 341
+Susana Heights | Bicutan | 90 | 180 | 271
+San Pedro | Bicutan | 97 | 194 | 292
+Southwoods | Bicutan | 115 | 229 | 345
+Carmona | Bicutan | 121 | 243 | 365
+Mamplasan | Bicutan | 133 | 266 | 400
+Sta. Rosa | Bicutan | 144 | 287 | 432
+ABI/Greenfield | Bicutan | 158 | 317 | 476
+Cabuyao | Bicutan | 168 | 336 | 505
+Silangan | Bicutan | 174 | 349 | 524
+Calamba | Bicutan | 195 | 391 | 587
+Bicutan | Magallanes (Skyway) | 72 | 145 | 218
+NAIAX | Magallanes (Skyway) | 0 | 0 | 0
+Sucat | Magallanes (Skyway) | 118 | 237 | 356
+Alabang | Magallanes (Skyway) | 164 | 329 | 493
+MCX | Magallanes (Skyway) | 208 | 418 | 626
+Susana Heights | Magallanes (Skyway) | 185 | 371 | 556
+San Pedro | Magallanes (Skyway) | 192 | 385 | 577
+Southwoods | Magallanes (Skyway) | 210 | 420 | 630
+Carmona | Magallanes (Skyway) | 216 | 434 | 650
+Mamplasan | Magallanes (Skyway) | 228 | 457 | 685
+Sta. Rosa | Magallanes (Skyway) | 239 | 478 | 717
+ABI/Greenfield | Magallanes (Skyway) | 253 | 508 | 761
+Cabuyao | Magallanes (Skyway) | 263 | 527 | 790
+Silangan | Magallanes (Skyway) | 269 | 540 | 809
+Calamba | Magallanes (Skyway) | 290 | 582 | 872
+Buendia | NAIAX | 0 | 0 | 0
+Amorsolo | NAIAX | 0 | 0 | 0
+Bicutan | NAIAX | 72 | 145 | 218
+Magallanes (Skyway) | NAIAX | 0 | 0 | 0
+Sucat | NAIAX | 118 | 237 | 356
+Alabang | NAIAX | 164 | 329 | 493
+MCX | NAIAX | 208 | 418 | 626
+Susana Heights | NAIAX | 185 | 371 | 556
+San Pedro | NAIAX | 192 | 385 | 577
+Southwoods | NAIAX | 210 | 420 | 630
+Carmona | NAIAX | 216 | 434 | 650
+Mamplasan | NAIAX | 228 | 457 | 685
+Sta. Rosa | NAIAX | 239 | 478 | 717
+ABI/Greenfield | NAIAX | 253 | 508 | 761
+Cabuyao | NAIAX | 263 | 527 | 790
+Silangan | NAIAX | 269 | 540 | 809
+Calamba | NAIAX | 290 | 582 | 872
+Magallanes | Sucat | 84 | 168 | 252
+Buendia | Sucat | 118 | 237 | 356
+C-5 | Sucat | 84 | 168 | 252
+Amorsolo | Sucat | 118 | 237 | 356
+Magallanes (Skyway) | Sucat | 118 | 237 | 356
+NAIAX | Sucat | 118 | 237 | 356
+Alabang | Sucat | 34 | 69 | 104
+Filinvest | Sucat | 40 | 80 | 121
+MCX | Sucat | 78 | 158 | 237
+Susana Heights | Sucat | 55 | 111 | 167
+San Pedro | Sucat | 62 | 125 | 188
+Southwoods | Sucat | 80 | 160 | 241
+Carmona | Sucat | 86 | 174 | 261
+Mamplasan | Sucat | 98 | 197 | 296
+Sta. Rosa | Sucat | 109 | 218 | 328
+ABI/Greenfield | Sucat | 123 | 248 | 372
+Cabuyao | Sucat | 133 | 267 | 401
+Silangan | Sucat | 139 | 280 | 420
+Calamba | Sucat | 160 | 322 | 483
+Magallanes | Alabang | 118 | 237 | 356
+Buendia | Alabang | 164 | 329 | 493
+C-5 | Alabang | 118 | 237 | 356
+Amorsolo | Alabang | 164 | 329 | 493
+Magallanes (Skyway) | Alabang | 164 | 329 | 493
+NAIAX | Alabang | 164 | 329 | 493
+Filinvest | Alabang | 6 | 11 | 17
+MCX | Alabang | 44 | 89 | 133
+Susana Heights | Alabang | 21 | 42 | 63
+San Pedro | Alabang | 28 | 56 | 84
+Southwoods | Alabang | 46 | 91 | 137
+Carmona | Alabang | 52 | 105 | 157
+Mamplasan | Alabang | 64 | 128 | 192
+Sta. Rosa | Alabang | 75 | 149 | 224
+ABI/Greenfield | Alabang | 89 | 179 | 268
+Cabuyao | Alabang | 99 | 198 | 297
+Silangan | Alabang | 105 | 211 | 316
+Calamba | Alabang | 126 | 253 | 379
+Magallanes | Filinvest | 124 | 248 | 373
+C-5 | Filinvest | 124 | 248 | 373
+MCX | Filinvest | 38 | 78 | 116
+Susana Heights | Filinvest | 15 | 31 | 46
+San Pedro | Filinvest | 23 | 45 | 68
+Southwoods | Filinvest | 40 | 80 | 120
+Carmona | Filinvest | 47 | 94 | 141
+Mamplasan | Filinvest | 59 | 117 | 176
+Sta. Rosa | Filinvest | 69 | 138 | 207
+ABI/Greenfield | Filinvest | 84 | 168 | 252
+Cabuyao | Filinvest | 93 | 187 | 280
+Silangan | Filinvest | 100 | 200 | 300
+Calamba | Filinvest | 121 | 242 | 362
+Magallanes | MCX | 162 | 326 | 489
+Buendia | MCX | 208 | 418 | 626
+C-5 | MCX | 162 | 326 | 489
+Amorsolo | MCX | 208 | 418 | 626
+Magallanes (Skyway) | MCX | 208 | 418 | 626
+NAIAX | MCX | 208 | 418 | 626
+Susana Heights | MCX | 23 | 47 | 70
+San Pedro | MCX | 30 | 61 | 91
+Southwoods | MCX | 48 | 96 | 144
+Carmona | MCX | 54 | 110 | 164
+Mamplasan | MCX | 66 | 133 | 199
+Sta. Rosa | MCX | 77 | 154 | 231
+ABI/Greenfield | MCX | 91 | 184 | 275
+Cabuyao | MCX | 101 | 203 | 304
+Silangan | MCX | 107 | 216 | 323
+Calamba | MCX | 128 | 258 | 386
+Magallanes | Susana Heights | 139 | 279 | 419
+Buendia | Susana Heights | 185 | 371 | 556
+C-5 | Susana Heights | 139 | 279 | 419
+Amorsolo | Susana Heights | 185 | 371 | 556
+Magallanes (Skyway) | Susana Heights | 185 | 371 | 556
+NAIAX | Susana Heights | 185 | 371 | 556
+San Pedro | Susana Heights | 7 | 14 | 21
+Southwoods | Susana Heights | 25 | 49 | 74
+Carmona | Susana Heights | 31 | 63 | 94
+Mamplasan | Susana Heights | 43 | 86 | 129
+Sta. Rosa | Susana Heights | 54 | 107 | 161
+ABI/Greenfield | Susana Heights | 68 | 137 | 205
+Cabuyao | Susana Heights | 78 | 156 | 234
+Silangan | Susana Heights | 84 | 169 | 253
+Calamba | Susana Heights | 105 | 211 | 316
+Magallanes | San Pedro | 146 | 293 | 440
+Buendia | San Pedro | 192 | 385 | 577
+C-5 | San Pedro | 146 | 293 | 440
+Amorsolo | San Pedro | 192 | 385 | 577
+Magallanes (Skyway) | San Pedro | 192 | 385 | 577
+NAIAX | San Pedro | 192 | 385 | 577
+Southwoods | San Pedro | 17 | 35 | 52
+Carmona | San Pedro | 24 | 49 | 73
+Mamplasan | San Pedro | 36 | 72 | 108
+Sta. Rosa | San Pedro | 46 | 93 | 139
+ABI/Greenfield | San Pedro | 61 | 123 | 184
+Cabuyao | San Pedro | 71 | 142 | 212
+Silangan | San Pedro | 77 | 155 | 232
+Calamba | San Pedro | 98 | 197 | 295
+Magallanes | Southwoods | 164 | 328 | 493
+Buendia | Southwoods | 210 | 420 | 630
+C-5 | Southwoods | 164 | 328 | 493
+Amorsolo | Southwoods | 210 | 420 | 630
+Magallanes (Skyway) | Southwoods | 210 | 420 | 630
+NAIAX | Southwoods | 210 | 420 | 630
+Carmona | Southwoods | 7 | 14 | 21
+Mamplasan | Southwoods | 19 | 37 | 56
+Sta. Rosa | Southwoods | 29 | 58 | 87
+ABI/Greenfield | Southwoods | 44 | 88 | 132
+Cabuyao | Southwoods | 53 | 107 | 160
+Silangan | Southwoods | 60 | 120 | 180
+Calamba | Southwoods | 81 | 162 | 242
+Magallanes | Carmona | 170 | 342 | 513
+Buendia | Carmona | 216 | 434 | 650
+C-5 | Carmona | 170 | 342 | 513
+Amorsolo | Carmona | 216 | 434 | 650
+Magallanes (Skyway) | Carmona | 216 | 434 | 650
+NAIAX | Carmona | 216 | 434 | 650
+Mamplasan | Carmona | 12 | 23 | 35
+Sta. Rosa | Carmona | 22 | 44 | 66
+ABI/Greenfield | Carmona | 37 | 74 | 111
+Cabuyao | Carmona | 46 | 93 | 139
+Silangan | Carmona | 53 | 106 | 159
+Calamba | Carmona | 74 | 148 | 222
+Magallanes | Mamplasan | 182 | 365 | 548
+Buendia | Mamplasan | 228 | 457 | 685
+C-5 | Mamplasan | 182 | 365 | 548
+Amorsolo | Mamplasan | 228 | 457 | 685
+Magallanes (Skyway) | Mamplasan | 228 | 457 | 685
+NAIAX | Mamplasan | 228 | 457 | 685
+Sta. Rosa | Mamplasan | 10 | 21 | 31
+ABI/Greenfield | Mamplasan | 25 | 51 | 76
+Cabuyao | Mamplasan | 35 | 69 | 104
+Silangan | Mamplasan | 41 | 83 | 124
+Calamba | Mamplasan | 62 | 124 | 187
+Magallanes | Sta. Rosa | 193 | 386 | 580
+Buendia | Sta. Rosa | 239 | 478 | 717
+C-5 | Sta. Rosa | 193 | 386 | 580
+Amorsolo | Sta. Rosa | 239 | 478 | 717
+Magallanes (Skyway) | Sta. Rosa | 239 | 478 | 717
+NAIAX | Sta. Rosa | 239 | 478 | 717
+ABI/Greenfield | Sta. Rosa | 15 | 30 | 45
+Cabuyao | Sta. Rosa | 24 | 49 | 73
+Silangan | Sta. Rosa | 31 | 62 | 93
+Calamba | Sta. Rosa | 52 | 104 | 155
+Magallanes | ABI/Greenfield | 207 | 416 | 624
+Buendia | ABI/Greenfield | 253 | 508 | 761
+C-5 | ABI/Greenfield | 207 | 416 | 624
+Amorsolo | ABI/Greenfield | 253 | 508 | 761
+Magallanes (Skyway) | ABI/Greenfield | 253 | 508 | 761
+NAIAX | ABI/Greenfield | 253 | 508 | 761
+Cabuyao | ABI/Greenfield | 9 | 19 | 28
+Silangan | ABI/Greenfield | 16 | 32 | 48
+Calamba | ABI/Greenfield | 37 | 74 | 111
+Magallanes | Cabuyao | 217 | 435 | 653
+Buendia | Cabuyao | 263 | 527 | 790
+C-5 | Cabuyao | 217 | 435 | 653
+Amorsolo | Cabuyao | 263 | 527 | 790
+Magallanes (Skyway) | Cabuyao | 263 | 527 | 790
+NAIAX | Cabuyao | 263 | 527 | 790
+Silangan | Cabuyao | 7 | 13 | 20
+Calamba | Cabuyao | 27 | 55 | 82
+Magallanes | Silangan | 223 | 448 | 672
+Buendia | Silangan | 269 | 540 | 809
+C-5 | Silangan | 223 | 448 | 672
+Amorsolo | Silangan | 269 | 540 | 809
+Magallanes (Skyway) | Silangan | 269 | 540 | 809
+NAIAX | Silangan | 269 | 540 | 809
+Calamba | Silangan | 21 | 42 | 63
+Magallanes | Calamba | 244 | 490 | 735
+Buendia | Calamba | 290 | 582 | 872
+C-5 | Calamba | 244 | 490 | 735
+Amorsolo | Calamba | 290 | 582 | 872
+Magallanes (Skyway) | Calamba | 290 | 582 | 872
+NAIAX | Calamba | 290 | 582 | 872
+Magallanes | Merville | 49 | 98 | 147
+Bicutan | Don Bosco | 72 | 145 | 218
+NAIAX | Don Bosco | 0 | 0 | 0
+Sucat | Don Bosco | 118 | 237 | 356
+Alabang | Don Bosco | 164 | 329 | 493
+MCX | Don Bosco | 208 | 418 | 626
+Susana Heights | Don Bosco | 185 | 371 | 556
+San Pedro | Don Bosco | 192 | 385 | 577
+Southwoods | Don Bosco | 210 | 420 | 630
+Carmona | Don Bosco | 216 | 434 | 650
+Mamplasan | Don Bosco | 228 | 457 | 685
+Sta. Rosa | Don Bosco | 239 | 478 | 717
+ABI/Greenfield | Don Bosco | 253 | 508 | 761
+Cabuyao | Don Bosco | 263 | 527 | 790
+Silangan | Don Bosco | 269 | 540 | 809
+Calamba | Don Bosco | 290 | 582 | 872
+end

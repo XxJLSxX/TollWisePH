@@ -1,0 +1,20 @@
+# Portable toolchain (JDK, Android SDK, Gradle caches, emulator images)
+/.devenv/
+
+# OSM extracts and built routing graphs: large, rebuilt with tools/graph-builder
+/data/
+
+# Build output
+build/
+.gradle/
+.kotlin/
+local.properties
+*.apk
+*.aab
+
+# Local Claude Code hook log (contains local paths and session IDs)
+.claude/codediff.txt
+
+# IDE
+.idea/
+*.iml

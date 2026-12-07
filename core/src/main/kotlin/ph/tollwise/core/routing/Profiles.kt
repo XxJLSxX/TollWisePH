@@ -1,0 +1,36 @@
+package ph.tollwise.core.routing
+
+import com.graphhopper.config.CHProfile
+import com.graphhopper.config.Profile
+
+/**
+ * The three routing profiles. The PC graph builder and the app must use exactly the same
+ * definitions: GraphHopper refuses to load a graph whose profiles differ from the ones it was built with.
+ * Every profile is prepared with Contraction Hierarchies (CH), so routing on the phone takes milliseconds.
+ *
+ * Profiles use [TollWiseWeighting], a hand-written weighting, not GraphHopper custom models. Custom models
+ * are compiled to JVM bytecode at runtime (Janino), which Android cannot load.
+ */
+enum class RouteProfile(val id: String, val label: String) {
+    FASTEST("fastest", "Fastest"),
+    EXPRESSWAY("expressway", "Expressway"),
+    NO_TOLL("no_toll", "No toll");
+
+    companion object {
+        fun fromId(id: String): RouteProfile =
+            entries.firstOrNull { it.id == id } ?: throw IllegalArgumentException("Unknown profile '$id'")
+    }
+}
+
+object Profiles {
+    /** Encoded values stored in the graph. Changing this list means the graph must be rebuilt. */
+    const val ENCODED_VALUES =
+        "car_access, car_average_speed, road_class, road_class_link, road_environment, toll, max_speed"
+
+    fun graphHopperProfiles(): List<Profile> =
+        // Profile(name) starts with an empty custom model. GraphHopper's import reads it, so it stays;
+        // TollWiseHopper relaxes the check that forbids a custom model on a non-custom weighting.
+        RouteProfile.entries.map { Profile(it.id).setWeighting(TollWiseWeighting.NAME) }
+
+    fun chProfiles(): List<CHProfile> = RouteProfile.entries.map { CHProfile(it.id) }
+}

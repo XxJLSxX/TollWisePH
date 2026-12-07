@@ -1,0 +1,54 @@
+system: cavitex
+expressway: CAVITEX
+rfid: Easytrip
+type: CLOSED
+estimated: true
+source: TRB toll matrix as of February 2026, via expressway.ph/toll-matrix/cavitex (retrieved 2026-12-04)
+
+pairs
+Parañaque | Bacoor/Zapote | 39 | 78 | 117
+Parañaque | Kawit | 127 | 254 | 381
+Parañaque | C5 Rd. Ext./C.P. Garcia | 38 | 76 | 114
+Bacoor/Zapote | Kawit | 88 | 176 | 264
+Bacoor/Zapote | C5 Rd. Ext./C.P. Garcia | 38 | 76 | 114
+Sucat Rd./Dr. A. Santos Ave. | Bacoor/Zapote | 38 | 76 | 114
+Sucat Rd./Dr. A. Santos Ave. | Kawit | 126 | 252 | 378
+Kawit | C5 Rd. Ext./C.P. Garcia | 126 | 252 | 378
+end
+
+system: calax
+expressway: CALAX
+rfid: Easytrip
+type: CLOSED
+estimated: true
+source: TRB toll matrix as of February 2026, via expressway.ph/toll-matrix/calax (retrieved 2026-12-04)
+
+pairs
+Greenfield | Laguna Blvd. | 30 | 60 | 91
+Greenfield | Sta. Rosa/Tagaytay | 44 | 89 | 134
+Greenfield | Silang East | 64 | 128 | 192
+Greenfield | Silang Interchange | 81 | 163 | 244
+Technopark | Laguna Blvd. | 15 | 30 | 45
+Technopark | Sta. Rosa/Tagaytay | 29 | 59 | 89
+Technopark | Silang East | 48 | 97 | 146
+Technopark | Silang Interchange | 66 | 132 | 199
+Laguna Blvd. | Sta. Rosa/Tagaytay | 14 | 29 | 43
+Laguna Blvd. | Silang East | 33 | 67 | 100
+Laguna Blvd. | Silang Interchange | 51 | 102 | 153
+Sta. Rosa/Tagaytay | Silang East | 27 | 55 | 83
+Sta. Rosa/Tagaytay | Silang Interchange | 45 | 90 | 136
+Silang East | Silang Interchange | 17 | 35 | 52
+end
+
+system: c5-link
+expressway: CAVITEX-C5 Link
+rfid: Easytrip
+type: CLOSED
+estimated: true
+source: TopGear, 11 May 2026: full toll collection from 9 May 2026 (only three pairs published)
+
+pairs
+Roxas Blvd./Zapote | Taguig | 97 | 194 | 291
+Roxas Blvd./Zapote | Dr. A. Santos Ave. | 38 | 77 | 115
+Taguig | Dr. A. Santos Ave. | 59 | 117 | 176
+end

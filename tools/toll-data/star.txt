@@ -1,0 +1,38 @@
+# NOTE: A second tranche increase took effect 1 July 2026 (TopGear: Sto. Tomas–Batangas Class 1 ₱121 vs ₱113 here).
+system: star
+expressway: STAR
+rfid: Autosweep
+type: CLOSED
+estimated: true
+source: TRB toll matrix as of February 2026, via expressway.ph/toll-matrix/star-tollway (retrieved 2026-12-04); July 2026 increase not yet included
+
+pairs
+Calamba | Sto. Tomas | 34 | 68 | 102
+Tanauan | Sto. Tomas | 13 | 27 | 40
+Malvar | Sto. Tomas | 29 | 57 | 87
+Sto. Toribio | Sto. Tomas | 49 | 96 | 145
+Lipa | Sto. Tomas | 60 | 119 | 179
+Ibaan | Sto. Tomas | 90 | 180 | 270
+Calamba | Tanauan | 43 | 88 | 131
+Malvar | Tanauan | 15 | 31 | 47
+Sto. Toribio | Tanauan | 35 | 70 | 105
+Lipa | Tanauan | 47 | 92 | 139
+Ibaan | Tanauan | 77 | 154 | 230
+Calamba | Malvar | 58 | 116 | 174
+Sto. Toribio | Malvar | 20 | 39 | 59
+Lipa | Malvar | 30 | 62 | 92
+Ibaan | Malvar | 61 | 122 | 183
+Calamba | Sto. Toribio | 76 | 152 | 228
+Lipa | Sto. Toribio | 11 | 23 | 34
+Ibaan | Sto. Toribio | 41 | 83 | 125
+Calamba | Lipa | 86 | 173 | 259
+Ibaan | Lipa | 30 | 61 | 92
+Calamba | Ibaan | 114 | 229 | 343
+Calamba | Batangas | 135 | 271 | 405
+Sto. Tomas | Batangas | 113 | 225 | 337
+Tanauan | Batangas | 99 | 198 | 297
+Malvar | Batangas | 83 | 167 | 251
+Sto. Toribio | Batangas | 64 | 128 | 193
+Lipa | Batangas | 53 | 106 | 159
+Ibaan | Batangas | 23 | 44 | 67
+end

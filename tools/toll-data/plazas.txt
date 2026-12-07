@@ -1,0 +1,110 @@
+# Where each plaza named in the rate files is on the map.
+#   [system-id]
+#   Plaza name = SOURCE ; SOURCE ; ...
+# SOURCE is either
+#   an OSM toll booth name (barrier=toll_booth, exact name), optionally "near LAT,LON" to keep only booths within 3 km, or
+#   @LAT,LON: every OSM toll booth within 1 km of that point (for unnamed booths), or the point itself if none.
+#   !LAT,LON: exactly that point. Used for virtual plazas where one system hands over to the next with no
+#             booth (e.g. where STAR starts). Find these points with the graph-builder "roads" command.
+# Booth names come from data/osm-toll-plazas.json (graph-builder "plazas" command).
+# Plazas not listed here are never detected on a route; their fares stay unused.
+
+[nlex-sctex]
+Balintawak = Balintawak Toll Plaza A ; Balintawak Toll Plaza B
+Mindanao Ave. = NLEX Mindanao Toll Plaza
+Karuhatan = Karuhatan ; Karuhatan Toll Plaza
+Meycauayan = Meycauayan
+Marilao = Marilao
+Ciudad de Victoria = Philippine Arena
+Bocaue = Bocaue
+Tambubong = Tambubong
+Balagtas = Balagtas Toll Plaza
+Tabang = Tabang Toll Plaza
+Sta. Rita = Santa Rita
+Pulilan = Pulilan
+San Simon = San Simon
+San Fernando = San Fernando near 15.0515,120.6956
+Mexico = Mexico
+Angeles = Angeles
+Dau = Dau
+Sta. Ines = Santa Ines Toll Plaza
+Tipo/Subic = Tipo
+Dinalupihan = Dinalupihan
+Floridablanca = Floridablanca
+Porac = Porac
+Clark South = Clark South
+Mabalacat (Mabiga) = Mabiga
+Clark North = Clark North
+Dolores = Dolores
+Bamban/New Clark City = New Clark City
+Concepcion = Concepcion
+Hacienda Luisita = Hacienda Luisita
+Tarlac = Tarlac City Toll Plaza
+
+[tplex]
+La Paz = Tarlac Central Toll Plaza
+Victoria = @15.54,120.64
+Gerona = @15.62,120.63
+Paniqui = @15.67,120.62
+Moncada = @15.72,120.62
+Carmen = @15.87,120.62
+Urdaneta = Urdaneta
+Binalonan = @16.05,120.56
+Pozorrubio = Pozorrubio
+Sison = Sison
+Rosario = Rosario
+
+[slex]
+# Where tolling starts on SLEX southbound from Magallanes (no booth; found with the "roads" command).
+Magallanes = !14.52398,121.02566
+Buendia = Buendia ; Buendia Southbound Exit
+C-5 = C-5
+Merville = Merville
+Bicutan = Bicutan ; SLEX Bicutan Exit
+Sucat = Sucat near 14.4548,121.0439
+Alabang = Alabang near 14.4222,121.0457
+Filinvest = Filinvest
+MCX = MCX Toll Plaza
+Susana Heights = Susana Heights
+San Pedro = San Pedro
+Southwoods = Southwoods
+Carmona = Carmona
+Mamplasan = Mamplasan
+Sta. Rosa = Santa Rosa
+ABI/Greenfield = Eton City
+Cabuyao = @14.24,121.11
+Silangan = Silangan
+Calamba = Calamba near 14.1928,121.1419
+
+[star]
+# Traffic continuing from SLEX enters STAR here (start of Southern Tagalog Arterial Road; no booth).
+Calamba = !14.12767,121.13941
+# Sto. Tomas is left out: the only OSM booths named "Santo Tomas" are SLEX's, right at the STAR start, and
+# would be taken as the STAR entry instead of Calamba. Needs the real STAR Sto. Tomas exit booths.
+Tanauan = Tanauan City
+Malvar = Malvar
+Sto. Toribio = Santo Toribio
+Lipa = Lipa City
+Ibaan = Ibaan
+Batangas = Batangas City Toll Plaza
+
+[cavitex]
+Parañaque = Kabihasnan Toll Plaza
+Kawit = Kawit Toll Plaza
+Sucat Rd./Dr. A. Santos Ave. = Sucat Toll Plaza
+
+[calax]
+Greenfield = Greenfield Toll Plaza
+Technopark = Laguna Technopark
+Laguna Blvd. = Laguna Boulevard
+Sta. Rosa/Tagaytay = Santa Rosa City
+Silang East = Silang East
+Silang Interchange = Silang
+
+[skyway3]
+# Where tolling starts on Stage 3 northbound from the Buendia junction (no separate booth).
+Buendia = !14.56387,121.00428
+Quirino = Quirino Avenue Toll Plaza
+Nagtahan = Nagtahan
+E. Rodriguez = E. Rodriguez Northbound Entry
+Quezon Ave. = Quezon Avenue ; Quezon Avenue Northbound Entry ; Quezon Avenue Southbound Entry

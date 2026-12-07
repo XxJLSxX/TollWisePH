@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- An expressway (two lanes converging toward the horizon) with a peso coin. 108dp adaptive icon canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M46,34 L50,34 L42,78 L32,78 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M58,34 L62,34 L76,78 L66,78 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M53,40 L55,40 L55.6,48 L52.4,48 Z M52.2,54 L55.8,54 L56.5,64 L51.5,64 Z" />
+    <path
+        android:fillColor="#FFC629"
+        android:pathData="M72,30 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+    <path
+        android:fillColor="#0B5FFF"
+        android:pathData="M69,24 L74,24 Q78,24 78,28 Q78,32 74,32 L71,32 L71,36 L69,36 Z M71,26 L71,30 L74,30 Q76,30 76,28 Q76,26 74,26 Z M67,27 L79,27 L79,28 L67,28 Z" />
+</vector>

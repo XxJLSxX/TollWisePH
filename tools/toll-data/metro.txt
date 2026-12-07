@@ -1,0 +1,53 @@
+# Skyway Stage 3: fixed fee per entry/exit pair.
+system: skyway3
+expressway: Skyway Stage 3
+rfid: Autosweep
+type: CLOSED
+estimated: true
+source: TRB toll matrix as of February 2026, via expressway.ph/toll-matrix/skyway-stage-3 (retrieved 2026-12-04)
+
+pairs
+Buendia | Quirino | 105 | 210 | 315
+Quezon Ave. | Quirino | 264 | 528 | 792
+Balintawak | Quirino | 264 | 528 | 792
+Buendia | Nagtahan | 105 | 210 | 315
+Quezon Ave. | Nagtahan | 264 | 528 | 792
+Balintawak | Nagtahan | 264 | 528 | 792
+Quezon Ave. | E. Rodriguez | 129 | 258 | 387
+Balintawak | E. Rodriguez | 129 | 258 | 387
+Buendia | Quezon Ave. | 264 | 528 | 792
+E. Rodriguez | Quezon Ave. | 129 | 258 | 387
+Balintawak | Quezon Ave. | 129 | 258 | 387
+Buendia | Balintawak | 264 | 528 | 792
+Buendia | NLEX | 264 | 528 | 792
+Quirino | NLEX | 264 | 528 | 792
+Nagtahan | NLEX | 264 | 528 | 792
+E. Rodriguez | NLEX | 129 | 258 | 387
+Quezon Ave. | NLEX | 129 | 258 | 387
+end
+
+system: naiax
+expressway: NAIAX
+rfid: Autosweep
+type: CLOSED
+estimated: true
+source: TRB toll matrix as of February 2026, via expressway.ph/toll-matrix/naiax (retrieved 2026-12-04)
+
+pairs
+Skyway | NAIA Terminal 1 | 45 | 90 | 134
+Skyway | NAIA Terminal 2 | 45 | 90 | 134
+Skyway | Entertainment City | 45 | 90 | 134
+Skyway | Macapagal Blvd. | 45 | 90 | 134
+Skyway | CAVITEX | 45 | 90 | 134
+Andrews Ave./Terminal 3 | NAIA Terminal 1 | 45 | 90 | 134
+Andrews Ave./Terminal 3 | NAIA Terminal 2 | 45 | 90 | 134
+Andrews Ave./Terminal 3 | Entertainment City | 45 | 90 | 134
+Andrews Ave./Terminal 3 | Macapagal Blvd. | 45 | 90 | 134
+Andrews Ave./Terminal 3 | CAVITEX | 45 | 90 | 134
+NAIA Terminal 1 | Entertainment City | 35 | 69 | 104
+NAIA Terminal 1 | Macapagal Blvd. | 35 | 69 | 104
+NAIA Terminal 1 | CAVITEX | 35 | 69 | 104
+NAIA Terminal 2 | Entertainment City | 35 | 69 | 104
+NAIA Terminal 2 | Macapagal Blvd. | 35 | 69 | 104
+NAIA Terminal 2 | CAVITEX | 35 | 69 | 104
+end
