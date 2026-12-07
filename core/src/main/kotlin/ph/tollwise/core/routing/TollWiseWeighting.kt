@@ -14,6 +14,7 @@ import com.graphhopper.routing.ev.VehicleSpeed
 import com.graphhopper.routing.util.EncodingManager
 import com.graphhopper.routing.weighting.Weighting
 import com.graphhopper.util.EdgeIteratorState
+import ph.tollwise.core.geo.LatLon
 
 /**
  * Car weighting for the three [RouteProfile]s. It mirrors what GraphHopper's CustomWeighting computes:
@@ -25,12 +26,22 @@ class TollWiseWeighting(
     /** Expressways to stay off. Needs [edgeExpressways]; only possible without CH (LM routing). */
     avoid: Set<Expressway> = emptySet(),
     private val edgeExpressways: EdgeExpressways? = null,
+    /**
+     * Expressways to favour, to find an alternative through them: every other road weighs [PREFER_PENALTY] times
+     * more. Weights only ever grow, so the landmarks (prepared for "fastest") stay valid lower bounds.
+     */
+    prefer: Set<Expressway> = emptySet(),
 ) : Weighting {
 
     /** Indexed by [Expressway.code]: true if edges of that expressway are blocked. Null when nothing is avoided. */
     private val blocked: BooleanArray? =
         if (avoid.isEmpty() || edgeExpressways == null) null
         else BooleanArray(256).also { b -> avoid.forEach { b[it.code] = true } }
+
+    /** Indexed by [Expressway.code]: true for the favoured expressways. Null when nothing is preferred. */
+    private val preferred: BooleanArray? =
+        if (prefer.isEmpty() || edgeExpressways == null) null
+        else BooleanArray(256).also { b -> prefer.forEach { b[it.code] = true } }
 
     private val access: BooleanEncodedValue = em.getBooleanEncodedValue(VehicleAccess.key("car"))
     private val speed: DecimalEncodedValue = em.getDecimalEncodedValue(VehicleSpeed.key("car"))
@@ -61,13 +72,15 @@ class TollWiseWeighting(
     override fun calcMinWeightPerDistance(): Double = 1.0 / (maxSpeedKmh / SPEED_CONV) + DISTANCE_INFLUENCE
 
     override fun calcEdgeWeight(edge: EdgeIteratorState, reverse: Boolean): Double {
-        // Virtual edges (the snapped start and end) have ids past the array and are never blocked.
-        if (blocked != null && blocked[edgeExpressways!!.code(edge.edge)]) return Double.POSITIVE_INFINITY
+        // Virtual edges (the snapped start and end) have ids past the array: code 0, never blocked.
+        val code = if (blocked != null || preferred != null) edgeExpressways!!.code(edge.edge) else 0
+        if (blocked != null && blocked[code]) return Double.POSITIVE_INFINITY
         val prio = priority(edge, reverse)
         if (prio == 0.0) return Double.POSITIVE_INFINITY
         val s = seconds(edge, reverse)
         if (s.isInfinite()) return Double.POSITIVE_INFINITY
-        return s / prio + edge.distance * DISTANCE_INFLUENCE
+        val weight = s / prio + edge.distance * DISTANCE_INFLUENCE
+        return if (preferred != null && !preferred[code]) weight * PREFER_PENALTY else weight
     }
 
     override fun calcEdgeMillis(edge: EdgeIteratorState, reverse: Boolean): Long =
@@ -83,17 +96,21 @@ class TollWiseWeighting(
         private const val SPEED_CONV = 3.6
         /** Seconds added per metre (70 s per km), matching GraphHopper's default car distance influence. */
         private const val DISTANCE_INFLUENCE = 70.0 / 1000.0
+        /** How much heavier every road except the preferred expressways is, when some are preferred. */
+        val PREFER_PENALTY = System.getProperty("tollwise.preferPenalty")?.toDoubleOrNull() ?: 2.0
     }
 }
 
 /**
- * Adds the avoid list to a request. CH can only route with the weighting it was prepared for, so a request that
- * avoids anything turns CH off and runs on landmarks (LM) instead: slower (about a second), but flexible.
+ * Adds the avoid and prefer lists to a request. CH can only route with the weighting it was prepared for, so a request
+ * that avoids or prefers anything turns CH off and runs on landmarks (LM) instead: slower (about a second), but
+ * flexible.
  */
-fun GHRequest.applyAvoid(avoid: Set<Expressway>): GHRequest {
-    if (avoid.isEmpty()) return this
+fun GHRequest.applyAvoid(avoid: Set<Expressway>, prefer: Set<Expressway> = emptySet()): GHRequest {
+    if (avoid.isEmpty() && prefer.isEmpty()) return this
     putHint(Parameters.CH.DISABLE, true)
-    putHint(TollWiseHopper.AVOID_HINT, avoid.joinToString(",") { it.name })
+    if (avoid.isNotEmpty()) putHint(TollWiseHopper.AVOID_HINT, avoid.joinToString(",") { it.name })
+    if (prefer.isNotEmpty()) putHint(TollWiseHopper.PREFER_HINT, prefer.joinToString(",") { it.name })
     return this
 }
 
@@ -103,16 +120,39 @@ open class TollWiseHopper : GraphHopper() {
     /** Per-edge expressway ids, loaded on first use. Null for a graph built before the file existed. */
     val edgeExpressways: EdgeExpressways? by lazy { EdgeExpressways.load(java.io.File(graphHopperLocation)) }
 
+    /**
+     * Where each expressway runs: one sample point per ~2 km grid cell its edges touch. Used to find the expressways
+     * near a trip, which are worth trying as alternatives. Built on first use from the per-edge ids.
+     */
+    val expresswaySamples: Map<Expressway, List<LatLon>> by lazy {
+        val edges = edgeExpressways ?: return@lazy emptyMap()
+        val graph = baseGraph
+        val na = graph.nodeAccess
+        val cells = HashMap<Expressway, HashMap<Long, LatLon>>()
+        for (id in 0 until minOf(edges.size, graph.edges)) {
+            val e = edges[id] ?: continue
+            val node = graph.getEdgeIteratorState(id, Int.MIN_VALUE).baseNode
+            val lat = na.getLat(node)
+            val lon = na.getLon(node)
+            val key = (Math.floor(lat * 50).toLong() shl 32) xor (Math.floor(lon * 50).toLong() and 0xffffffffL)
+            cells.getOrPut(e) { HashMap() }.putIfAbsent(key, LatLon(lat, lon))
+        }
+        cells.mapValues { it.value.values.toList() }
+    }
+
     override fun createWeightingFactory(): WeightingFactory =
         WeightingFactory { profile, hints, _ ->
             val avoid = Expressway.parseList(hints.getString(AVOID_HINT, ""))
+            val prefer = Expressway.parseList(hints.getString(PREFER_HINT, ""))
             TollWiseWeighting(RouteProfile.fromId(profile.name), encodingManager, avoid,
-                if (avoid.isEmpty()) null else edgeExpressways)
+                if (avoid.isEmpty() && prefer.isEmpty()) null else edgeExpressways, prefer)
         }
 
     companion object {
         /** Request hint: comma-separated [Expressway] names to avoid. Set "ch.disable" too, so the request uses LM. */
         const val AVOID_HINT = "avoid_expressways"
+        /** Request hint: comma-separated [Expressway] names to favour (see [TollWiseWeighting]). Needs LM too. */
+        const val PREFER_HINT = "prefer_expressways"
     }
 
     /**
