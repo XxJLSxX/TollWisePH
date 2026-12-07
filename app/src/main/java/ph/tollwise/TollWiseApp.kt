@@ -9,6 +9,8 @@ import ph.tollwise.data.GraphInstaller
 import ph.tollwise.data.PhotonGeocoder
 import ph.tollwise.data.SettingsStore
 import ph.tollwise.location.LocationTracker
+import ph.tollwise.nav.TollAlerts
+import ph.tollwise.nav.VoiceGuide
 import ph.tollwise.routing.RouteEngine
 import java.util.concurrent.TimeUnit
 
@@ -39,4 +41,6 @@ class AppContainer(app: Application) {
     val geocoder = PhotonGeocoder(http)
     val settings = SettingsStore(app)
     val location = LocationTracker(app)
+    val voice = VoiceGuide(app)
+    val tollAlerts = TollAlerts(app)
 }

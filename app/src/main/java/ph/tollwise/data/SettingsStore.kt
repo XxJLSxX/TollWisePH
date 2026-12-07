@@ -1,6 +1,7 @@
 package ph.tollwise.data
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -12,12 +13,27 @@ private val Context.dataStore by preferencesDataStore(name = "settings")
 
 class SettingsStore(private val context: Context) {
     private val vehicleKey = stringPreferencesKey("vehicle_class")
+    private val plazaTipKey = booleanPreferencesKey("plaza_tip_seen")
+    private val voiceMutedKey = booleanPreferencesKey("voice_muted")
 
     val vehicleClass: Flow<VehicleClass> = context.dataStore.data.map { prefs ->
         prefs[vehicleKey]?.let { name -> VehicleClass.entries.firstOrNull { it.name == name } } ?: VehicleClass.CLASS_1
     }
 
+    /** True once the user dismissed the "yellow dots are toll plazas" tip. */
+    val plazaTipSeen: Flow<Boolean> = context.dataStore.data.map { it[plazaTipKey] ?: false }
+
+    val voiceMuted: Flow<Boolean> = context.dataStore.data.map { it[voiceMutedKey] ?: false }
+
     suspend fun setVehicleClass(value: VehicleClass) {
         context.dataStore.edit { it[vehicleKey] = value.name }
+    }
+
+    suspend fun setPlazaTipSeen() {
+        context.dataStore.edit { it[plazaTipKey] = true }
+    }
+
+    suspend fun setVoiceMuted(muted: Boolean) {
+        context.dataStore.edit { it[voiceMutedKey] = muted }
     }
 }

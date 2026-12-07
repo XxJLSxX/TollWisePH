@@ -8,9 +8,18 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import com.graphhopper.routing.ev.RoadClass
+import ph.tollwise.core.geo.Geo
+import ph.tollwise.core.geo.LatLon
+import com.graphhopper.routing.ev.Toll
+import ph.tollwise.core.routing.EdgeExpressways
+import ph.tollwise.core.routing.Expressway
 import ph.tollwise.core.routing.HopperFactory
 import ph.tollwise.core.routing.ROUTE_PATH_DETAILS
 import ph.tollwise.core.routing.RouteGeometry
+import ph.tollwise.core.routing.TollWiseHopper
+import ph.tollwise.core.routing.applyAvoid
+import java.util.Locale
 import ph.tollwise.core.toll.TollCalculator
 import ph.tollwise.core.toll.TollDataset
 import ph.tollwise.core.toll.VehicleClass
@@ -38,8 +47,14 @@ private val GRAPH_ZIP = File("data/app-assets/graph.zip")
 fun main(args: Array<String>) {
     when (args.firstOrNull()) {
         "build" -> build()
+        "expressways" -> expressways()
         "plazas" -> plazas()
-        "route" -> route(args.drop(1).map { it.toDouble() })
+        "route" -> route(
+            args.drop(1).filterNot { it.startsWith("avoid=") || it.startsWith("track=") || it == "steps" }.map { it.toDouble() },
+            Expressway.parseList(args.firstOrNull { it.startsWith("avoid=") }?.removePrefix("avoid=")),
+            showSteps = "steps" in args,
+            trackFile = args.firstOrNull { it.startsWith("track=") }?.removePrefix("track=")?.let(::File),
+        )
         "tags" -> expresswayTags()
         "tolls" -> TollDataBuilder.build()
         "roads" -> roadChanges(RouteProfile.fromId(args[1]), args.drop(2).map { it.toDouble() })
@@ -58,9 +73,59 @@ fun build() {
     hopper.importOrLoad()
     println("Graph built in ${(System.currentTimeMillis() - start) / 1000}s: " +
         "${hopper.baseGraph.nodes} nodes, ${hopper.baseGraph.edges} edges")
+    writeEdgeExpressways(hopper)
     hopper.close()
+    zipGraph()
+}
 
-    // The app unpacks this zip to its own storage on first launch.
+/** Re-classifies the edges of the existing graph (after changing [Expressway.match]) and re-zips it. */
+fun expressways() {
+    val hopper = HopperFactory.create(GRAPH_DIR)
+    check(hopper.load()) { "No graph in $GRAPH_DIR – run the build command first" }
+    writeEdgeExpressways(hopper, verbose = true)
+    hopper.close()
+    zipGraph()
+}
+
+/**
+ * Writes [EdgeExpressways.FILE_NAME]: one [Expressway.code] byte per edge, from the edge's OSM name. Only
+ * expressway-like edges (motorway, trunk, their links, or tolled) are classified, so a city street that happens to
+ * share a name is never blocked.
+ */
+fun writeEdgeExpressways(hopper: TollWiseHopper, verbose: Boolean = false) {
+    val graph = hopper.baseGraph
+    val na = graph.nodeAccess
+    val roadClass = hopper.encodingManager.getEnumEncodedValue(RoadClass.KEY, RoadClass::class.java)
+    val toll = hopper.encodingManager.getEnumEncodedValue(Toll.KEY, Toll::class.java)
+    val codes = ByteArray(graph.edges)
+    val km = DoubleArray(256)
+    val unmatched = HashMap<String, Double>()
+    val iter = graph.allEdges
+    while (iter.next()) {
+        val rc = iter.get(roadClass)
+        if (rc != RoadClass.MOTORWAY && rc != RoadClass.TRUNK && iter.get(toll) != Toll.ALL) continue
+        val lat = (na.getLat(iter.baseNode) + na.getLat(iter.adjNode)) / 2
+        val name = iter.name
+        val e = Expressway.match(name, lat)
+        if (e != null) {
+            codes[iter.edge] = e.code.toByte()
+            km[e.code] += iter.distance / 1000
+        } else if (!name.isNullOrBlank() && (rc == RoadClass.MOTORWAY || iter.get(toll) == Toll.ALL) && rc != RoadClass.OTHER) {
+            unmatched.merge("$name [${rc.toString().lowercase()}]", iter.distance / 1000, Double::plus)
+        }
+    }
+    File(GRAPH_DIR, EdgeExpressways.FILE_NAME).writeBytes(codes)
+    println("Expressway edges (km of edge, both directions counted once):")
+    Expressway.entries.forEach { println("  %-10s %7.1f km".format(it.label, km[it.code])) }
+    if (verbose) {
+        println("Largest unmatched expressway-like roads:")
+        unmatched.entries.sortedByDescending { it.value }.take(40)
+            .forEach { (n, k) -> println("  %7.1f km  %s".format(k, n)) }
+    }
+}
+
+/** The app unpacks this zip to its own storage on first launch. */
+fun zipGraph() {
     GRAPH_ZIP.parentFile.mkdirs()
     ZipOutputStream(GRAPH_ZIP.outputStream().buffered()).use { zip ->
         GRAPH_DIR.listFiles()!!.filter { it.isFile }.forEach { f ->
@@ -121,6 +186,27 @@ fun expresswayTags() {
     counts.forEach { (k, v) -> println("%5d  %s".format(v, k)) }
 }
 
+/** Resamples a route to points about [stepM] apart and writes them as "lon lat" lines. */
+fun writeTrack(points: List<LatLon>, file: File, stepM: Double = 100.0) {
+    val out = mutableListOf(points.first())
+    var carry = 0.0
+    for (i in 1 until points.size) {
+        val a = points[i - 1]
+        val b = points[i]
+        val d = Geo.distanceM(a, b)
+        var t = stepM - carry
+        while (t <= d) {
+            val f = t / d
+            out += LatLon(a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f)
+            t += stepM
+        }
+        carry = (carry + d) % stepM
+    }
+    out += points.last()
+    file.writeText(out.joinToString("\n") { "%.6f %.6f".format(Locale.US, it.lon, it.lat) })
+    println("            track: ${out.size} points -> $file")
+}
+
 /** Prints where a route changes road (name and ref), with coordinates: used to place virtual plazas. */
 fun roadChanges(profile: RouteProfile, c: List<Double>) {
     val hopper = HopperFactory.create(GRAPH_DIR)
@@ -137,18 +223,25 @@ fun roadChanges(profile: RouteProfile, c: List<Double>) {
     hopper.close()
 }
 
-fun route(c: List<Double>) {
-    require(c.size == 4) { "route needs LAT1 LON1 LAT2 LON2" }
+/**
+ * @param trackFile if set, the fastest route's points about every 100 m are written there as "lon lat" lines,
+ *   to replay as fake GPS on the emulator (`adb emu geo fix LON LAT`).
+ */
+fun route(c: List<Double>, avoid: Set<Expressway> = emptySet(), showSteps: Boolean = false, trackFile: File? = null) {
+    require(c.size == 4) { "route needs LAT1 LON1 LAT2 LON2 [avoid=SKYWAY,STAR] [steps] [track=FILE]" }
     val hopper = HopperFactory.create(GRAPH_DIR)
     check(hopper.load()) { "No graph in $GRAPH_DIR – run the build command first" }
     val tollFile = File("app/src/main/assets/tolls.json")
     val calculator = if (tollFile.exists()) TollCalculator(TollDataset.parse(tollFile.readText())) else null
+    if (avoid.isNotEmpty()) println("Avoiding: ${avoid.joinToString { it.label }} (LM routing)")
     for (profile in RouteProfile.entries) {
         repeat(2) { attempt -> // the first run warms up the JVM; the second gives a realistic timing
             val t0 = System.nanoTime()
             val rsp = hopper.route(
                 GHRequest(c[0], c[1], c[2], c[3]).setProfile(profile.id)
+                    .setLocale(Locale.ENGLISH)
                     .setPathDetails(ROUTE_PATH_DETAILS)
+                    .applyAvoid(avoid)
             )
             val ms = (System.nanoTime() - t0) / 1_000_000
             if (attempt == 1) {
@@ -160,8 +253,13 @@ fun route(c: List<Double>) {
                         .mapNotNull { it.value as? String }.filter { it.isNotBlank() }.distinct()
                     println("%-11s %6.1f km  %5d min  %4d ms  roads: %s".format(
                         profile.label, path.distance / 1000, path.time / 60_000, ms, refs.take(12).joinToString(" > ")))
+                    val geo = RouteGeometry.from(path, hopper.edgeExpressways)
+                    if (trackFile != null && profile == RouteProfile.FASTEST) writeTrack(geo.points, trackFile)
+                    println("            expressways: " + geo.expressways.joinToString(" > ") { it.label })
+                    if (showSteps) geo.steps.forEach { s ->
+                        println("              @%-5d %6.0f m  %-12s %s".format(s.pointIndex, s.distanceM, s.maneuver, s.text))
+                    }
                     if (calculator != null) {
-                        val geo = RouteGeometry.from(path)
                         val t0Toll = System.nanoTime()
                         val tolls = calculator.calculate(geo.points, VehicleClass.CLASS_1, geo.onTollRoad)
                         val tollMs = (System.nanoTime() - t0Toll) / 1_000_000
@@ -170,7 +268,7 @@ fun route(c: List<Double>) {
                         tolls.charges.forEach { c ->
                             println("              %-16s %-40s %s".format(c.expressway, c.description, c.fee?.let { "₱%.0f".format(it) } ?: "?"))
                         }
-                        println("            plazas passed: " + tolls.plazas.joinToString { "${it.system.id}/${it.plaza.name}" })
+                        println("            stops: " + tolls.stops.joinToString { "${it.role.name.lowercase()} ${it.hit.plaza.name}" })
                     }
                 }
             }

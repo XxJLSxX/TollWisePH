@@ -1,23 +1,30 @@
 package ph.tollwise.ui
 
 import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -33,6 +40,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +53,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,22 +65,43 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
+import ph.tollwise.core.nav.Maneuver
+import ph.tollwise.core.toll.StopRole
 import ph.tollwise.core.toll.TollBreakdown
+import ph.tollwise.core.toll.TollStop
 import ph.tollwise.core.toll.VehicleClass
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.cos
+import kotlin.math.sin
 
 private val Amber = Color(0xFFFFC629)
 private val Ink = Color(0xFF1F2937)
+private val NavBlue = Color(0xFF0B5FFF)
+private val Danger = Color(0xFFE5484D)
+private val Good = Color(0xFF16A34A)
+
+/** Share of the screen height the routes panel may take, and the camera keeps the route above. */
+private const val PANEL_SHARE = 0.45f
 
 @Composable
 fun MainScreen(vm: MainViewModel) {
@@ -84,6 +115,13 @@ fun MainScreen(vm: MainViewModel) {
         locationGranted = result.values.any { it }
         if (locationGranted) vm.startLocation()
     }
+    // Toll plaza alerts need the notification permission on Android 13+. Ask when navigation starts; the trip
+    // starts either way.
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.startFollow() }
+    val start: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= 33 && !app.tollAlerts.canPost()) notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        else vm.startFollow()
+    }
     LaunchedEffect(Unit) {
         if (locationGranted) vm.startLocation()
         else permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -94,28 +132,57 @@ fun MainScreen(vm: MainViewModel) {
         if (state.myLocation != null && !centred) { centred = true; cameraRequest++ }
     }
 
+    val following = state.follow != null
+    // Guidance only runs while the app is on screen, so keep the screen on during a trip.
+    val view = LocalView.current
+    DisposableEffect(following) {
+        view.keepScreenOn = following
+        onDispose { view.keepScreenOn = false }
+    }
+    val showRoutes = !following && state.editing == null && state.to != null &&
+        (state.routes.isNotEmpty() || state.avoid.isNotEmpty())
+    val stops = state.selectedRoute?.toll?.stops.orEmpty()
+
     Box(Modifier.fillMaxSize()) {
         MapLibreView(
             modifier = Modifier.fillMaxSize(),
             state = state,
             locationEnabled = locationGranted,
             cameraRequest = cameraRequest,
+            bottomCover = if (showRoutes) PANEL_SHARE else 0.3f,
             onLongPress = vm::setDestination,
+            onStopClick = { vm.openStop(it) },
         )
 
-        if (state.follow == null) {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp)) {
-                SearchCard(state, vm)
+        StatusBarScrim()
+
+        Column(Modifier.fillMaxWidth().statusBarsPadding().padding(12.dp)) {
+            if (following) NavBanner(state.follow!!)
+            else SearchCard(state, vm)
+            // What the yellow dots are, whenever they are on the map.
+            if (!following && state.editing == null && stops.isNotEmpty()) {
+                Spacer(Modifier.size(8.dp))
+                PlazaLegend()
             }
         }
 
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.End) {
-                SmallFloatingActionButton(onClick = { cameraRequest++ }) { Text("◎", fontSize = 20.sp) }
+                SmallFloatingActionButton(
+                    onClick = { cameraRequest++ },
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                ) { LocateIcon(MaterialTheme.colorScheme.primary) }
+            }
+            val open = state.openStop?.let { stops.getOrNull(it) }
+            when {
+                state.arrivedAt != null -> ArrivedCard(state.arrivedAt!!, vm::dismissArrival)
+                open != null && !following -> StopCard(open, onClose = { vm.openStop(null) })
+                !state.plazaTipSeen && !following && stops.isNotEmpty() && state.editing == null -> PlazaTip(vm::dismissPlazaTip)
             }
             when {
-                state.follow != null -> FollowPanel(state, vm)
-                state.routes.isNotEmpty() && state.editing == null -> RoutesPanel(state, vm)
+                following -> FollowPanel(state, vm)
+                showRoutes -> RoutesPanel(state, vm, start)
                 state.routing -> Card(Modifier.fillMaxWidth().padding(12.dp)) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -138,6 +205,16 @@ fun MainScreen(vm: MainViewModel) {
     }
 }
 
+/** Darkens the top of the map so the clock and status icons stay readable on light map colours. */
+@Composable
+private fun StatusBarScrim() {
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Box(
+        Modifier.fillMaxWidth().height(top + 16.dp)
+            .background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent)))
+    )
+}
+
 @Composable
 private fun SearchCard(state: UiState, vm: MainViewModel) {
     Card(
@@ -152,7 +229,7 @@ private fun SearchCard(state: UiState, vm: MainViewModel) {
                 Column(Modifier.weight(1f)) {
                     PlaceRow(dot = MaterialTheme.colorScheme.primary, text = state.from?.name ?: "My location") { vm.edit(SearchField.FROM) }
                     HorizontalDivider(Modifier.padding(start = 24.dp))
-                    PlaceRow(dot = Color(0xFFE5484D), text = state.to?.name ?: "Where to?", hint = state.to == null) { vm.edit(SearchField.TO) }
+                    PlaceRow(dot = Danger, text = state.to?.name ?: "Where to?", hint = state.to == null) { vm.edit(SearchField.TO) }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     VehicleChip(state.vehicle, vm::setVehicle)
@@ -209,7 +286,7 @@ private fun VehicleChip(current: VehicleClass, onPick: (VehicleClass) -> Unit) {
 private fun SearchEditor(state: UiState, vm: MainViewModel) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(state.editing) { focus.requestFocus() }
-    Column(Modifier.imePadding()) {
+    Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 value = state.query,
@@ -225,7 +302,9 @@ private fun SearchEditor(state: UiState, vm: MainViewModel) {
             if (state.searching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             TextButton(onClick = { vm.edit(null) }) { Text("Cancel") }
         }
-        LazyColumn(Modifier.heightIn(max = 360.dp)) {
+        // The list sizes to its content; imePadding on the list (not the card) keeps it above the keyboard
+        // without stretching the card down to it.
+        LazyColumn(Modifier.heightIn(max = 360.dp).imePadding()) {
             if (state.editing == SearchField.FROM) {
                 item { SuggestionRow("My location", "Use GPS") { vm.pick(null) } }
             }
@@ -252,58 +331,185 @@ private fun SuggestionRow(title: String, detail: String, onClick: () -> Unit) {
     }
 }
 
+// ---- Toll plaza explanations ----
+
 @Composable
-private fun RoutesPanel(state: UiState, vm: MainViewModel) {
+private fun PlazaLegend() {
+    Row(
+        Modifier
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.92f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(12.dp).background(Amber, CircleShape).border(2.dp, Ink, CircleShape))
+        Spacer(Modifier.width(8.dp))
+        Text("Toll plaza on your route · tap for the fee", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+    }
+}
+
+@Composable
+private fun PlazaTip(onDismiss: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4CC)),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(18.dp).background(Amber, CircleShape).border(2.dp, Ink, CircleShape))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("What are the yellow dots?", fontWeight = FontWeight.SemiBold, color = Ink)
+                Text(
+                    "Toll plazas where you pay on this route. Tap one for its fee and RFID. " +
+                        "While navigating, you get an alert before each one.",
+                    fontSize = 13.sp, color = Ink,
+                )
+            }
+            TextButton(onClick = onDismiss) { Text("Got it", color = NavBlue) }
+        }
+    }
+}
+
+@Composable
+private fun StopCard(stop: TollStop, onClose: () -> Unit) {
+    val s = stop.hit.system
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        elevation = CardDefaults.cardElevation(6.dp),
+    ) {
+        Row(Modifier.padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(16.dp).background(Amber, CircleShape).border(2.dp, Ink, CircleShape))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("${s.expressway} · ${stop.hit.plaza.name}", fontWeight = FontWeight.SemiBold)
+                val fee = stop.charge.fee?.let { (if (stop.charge.estimated) "≈" else "") + formatPeso(it) } ?: "fee unknown"
+                Text(
+                    when (stop.role) {
+                        StopRole.BARRIER -> "Pay $fee here · ${s.rfid}"
+                        StopRole.ENTRY -> "Entry: no payment here. $fee for ${stop.charge.description}, charged at the exit · ${s.rfid}"
+                        StopRole.EXIT -> "Exit: pay $fee for ${stop.charge.description} · ${s.rfid}"
+                    },
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = onClose) { Text("✕") }
+        }
+    }
+}
+
+// ---- Routes ----
+
+@Composable
+private fun RoutesPanel(state: UiState, vm: MainViewModel, onStart: () -> Unit) {
     val badges = remember(state.routes) { vm.badges(state.routes) }
+    val maxHeight: Dp = (LocalConfiguration.current.screenHeightDp * PANEL_SHARE).dp
     Card(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 8.dp),
         shape = RoundedCornerShape(20.dp),
         elevation = CardDefaults.cardElevation(8.dp),
     ) {
-        Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()).padding(12.dp)) {
-            state.routes.forEachIndexed { i, route ->
-                val selected = i == state.selected
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .border(
-                            if (selected) 2.dp else 1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                            RoundedCornerShape(14.dp),
-                        )
-                        .clickable { vm.select(i) }
-                        .padding(12.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(route.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        badges[i].orEmpty().forEach { Badge(it) }
-                    }
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(formatDuration(route.raw.timeMs), fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.width(8.dp))
-                        Text(formatDistance(route.raw.distanceM), color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 3.dp))
-                        Spacer(Modifier.weight(1f))
-                        Text(tollLabel(route.toll), fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                            color = if (route.toll.charges.isEmpty()) Color(0xFF16A34A) else MaterialTheme.colorScheme.onSurface)
-                    }
-                    if (route.toll.expressways.isNotEmpty()) {
-                        Text(route.toll.expressways.joinToString(" → "), fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    if (selected) {
-                        TollDetails(route.toll)
-                        Spacer(Modifier.size(8.dp))
-                        Button(onClick = vm::startFollow, modifier = Modifier.fillMaxWidth()) { Text("Start") }
-                    }
+        Column(Modifier.heightIn(max = maxHeight)) {
+            if (state.routing) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (state.canAvoid && state.expresswayChoices.isNotEmpty()) AvoidChips(state, vm)
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                if (state.routes.isEmpty() && !state.routing) {
+                    Text("No route with these expressways switched off. Switch one back on.",
+                        Modifier.padding(vertical = 12.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                state.routes.forEachIndexed { i, route ->
+                    if (i == state.selected) SelectedRoute(route, badges[i].orEmpty(), onStart)
+                    else CompactRoute(route, badges[i].orEmpty()) { vm.select(i) }
+                }
+                Text(
+                    "Toll rates as of ${state.tollDataUpdated}. ${state.vehicle.label}. Fees are a guide – always check the operator's posted rates.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
+                )
             }
-            Text(
-                "Toll rates as of ${state.tollDataUpdated}. ${state.vehicle.label}. Fees are a guide – always check the operator's posted rates.",
-                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
-            )
         }
+    }
+}
+
+/** One chip per expressway: on = the routes may use it, off = every option avoids it. */
+@Composable
+private fun AvoidChips(state: UiState, vm: MainViewModel) {
+    Column(Modifier.padding(top = 10.dp, start = 12.dp, end = 12.dp)) {
+        Text("Expressways to use", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            state.expresswayChoices.forEach { e ->
+                val on = e !in state.avoid
+                FilterChip(
+                    selected = on,
+                    onClick = { vm.toggleAvoid(e) },
+                    enabled = !state.routing,
+                    label = {
+                        Text(e.label, textDecoration = if (on) null else TextDecoration.LineThrough)
+                    },
+                    leadingIcon = { Text(if (on) "✓" else "✕", fontSize = 12.sp) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectedRoute(route: RouteOption, badges: List<String>, onStart: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(14.dp))
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(route.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            badges.forEach { Badge(it) }
+        }
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(formatDuration(route.raw.timeMs), fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
+            Text(formatDistance(route.raw.distanceM), color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = 3.dp))
+            Spacer(Modifier.weight(1f))
+            Text(tollLabel(route.toll), fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                color = if (route.toll.charges.isEmpty()) Good else MaterialTheme.colorScheme.onSurface)
+        }
+        if (route.toll.expressways.isNotEmpty()) {
+            Text(route.toll.expressways.joinToString(" → "), fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        TollDetails(route.toll)
+        Spacer(Modifier.size(8.dp))
+        Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Start") }
+    }
+}
+
+/** A route that isn't selected: one line, tap to select. */
+@Composable
+private fun CompactRoute(route: RouteOption, badges: List<String>, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(route.label, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                badges.forEach { Badge(it) }
+            }
+            Text("${formatDuration(route.raw.timeMs)} · ${formatDistance(route.raw.distanceM)}", fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(tollLabel(route.toll), fontWeight = FontWeight.Bold,
+            color = if (route.toll.charges.isEmpty()) Good else MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -326,7 +532,8 @@ private fun TollDetails(t: TollBreakdown) {
                 Text(c.fee?.let { (if (c.estimated) "≈" else "") + formatPeso(it) } ?: "unknown", fontSize = 13.sp)
             }
         }
-        if (t.totalByRfid.size > 1 || t.totalByRfid.isNotEmpty()) {
+        // Per-RFID totals help check Easytrip and Autosweep balances; with one RFID it would repeat the total.
+        if (t.totalByRfid.size > 1) {
             Text(
                 t.totalByRfid.entries.joinToString("   ") { (rfid, sum) -> "$rfid ${formatPeso(sum)}" },
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
@@ -346,6 +553,51 @@ private fun Badge(text: String) {
     )
 }
 
+// ---- Navigation ----
+
+/** The next maneuver, big, at the top of the screen. */
+@Composable
+private fun NavBanner(f: FollowState) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        elevation = CardDefaults.cardElevation(8.dp),
+        colors = CardDefaults.cardColors(containerColor = NavBlue, contentColor = Color.White),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+            val next = f.next
+            when {
+                f.rerouting -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 3.dp)
+                    Spacer(Modifier.width(14.dp))
+                    Text("Rerouting…", fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                }
+                next == null -> Text("Follow the route", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                else -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    ManeuverIcon(next.maneuver, Color.White, Modifier.size(56.dp))
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(formatDistance(f.nextInM), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            next.street.ifBlank { next.text },
+                            fontSize = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+            val then = f.then
+            if (then != null && !f.rerouting) {
+                Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Then", fontSize = 13.sp, color = Color.White.copy(alpha = 0.8f))
+                    Spacer(Modifier.width(8.dp))
+                    ManeuverIcon(then.maneuver, Color.White, Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(then.street.ifBlank { then.text }, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun FollowPanel(state: UiState, vm: MainViewModel) {
     val f = state.follow ?: return
@@ -356,16 +608,23 @@ private fun FollowPanel(state: UiState, vm: MainViewModel) {
         elevation = CardDefaults.cardElevation(8.dp),
     ) {
         Column(Modifier.padding(16.dp)) {
-            if (f.offRoute) {
-                Text("You're off the route", color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold)
+            if (f.offRoute && !f.rerouting) {
+                Text("You're off the route", color = Danger, fontWeight = FontWeight.SemiBold)
             }
-            val next = f.nextPlaza
-            if (next != null && f.nextPlazaInM != null) {
-                Text("Next toll plaza", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${next.system.expressway} ${next.plaza.name}", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                Text("in ${formatDistance(f.nextPlazaInM)} · ${next.system.rfid}", fontSize = 15.sp)
+            val stop = f.nextStop
+            if (stop != null && f.nextStopInM != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(12.dp).background(Amber, CircleShape).border(2.dp, Ink, CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    val what = when (stop.role) { StopRole.ENTRY -> "Toll entry"; StopRole.EXIT -> "Toll exit"; StopRole.BARRIER -> "Toll plaza" }
+                    Text("$what in ${formatDistance(f.nextStopInM.coerceAtLeast(0.0))}", fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text("${stop.hit.system.expressway} ${stop.hit.plaza.name} · ${stop.hit.system.rfid}" +
+                    (stop.charge.fee?.takeIf { stop.role != StopRole.ENTRY }?.let { " · ≈${formatPeso(it)}" } ?: ""),
+                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             } else {
-                Text("No more toll plazas", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("No more toll plazas", fontSize = 15.sp, fontWeight = FontWeight.Medium)
             }
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -374,10 +633,107 @@ private fun FollowPanel(state: UiState, vm: MainViewModel) {
                     val eta = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + f.remainingMs))
                     Text("${formatDistance(f.remainingM)} · arrive $eta", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                route?.let { Text(tollLabel(it.toll), fontSize = 18.sp, fontWeight = FontWeight.SemiBold) }
-                Spacer(Modifier.width(12.dp))
+                route?.let { Text(tollLabel(it.toll), fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                Spacer(Modifier.width(4.dp))
+                TextButton(onClick = { vm.setVoiceMuted(!state.voiceMuted) }) {
+                    Text(if (state.voiceMuted) "🔇" else "🔊", fontSize = 18.sp)
+                }
                 OutlinedButton(onClick = vm::stopFollow) { Text("End") }
             }
+        }
+    }
+}
+
+@Composable
+private fun ArrivedCard(name: String, onDismiss: () -> Unit) {
+    Card(
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(bottom = 6.dp),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Good, contentColor = Color.White),
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("🏁", fontSize = 24.sp)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("You have arrived", fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                Text(name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            TextButton(onClick = onDismiss) { Text("OK", color = Color.White) }
+        }
+    }
+}
+
+/** Turn arrow drawn with lines, so no icon library is needed. 0° is straight ahead. */
+@Composable
+private fun ManeuverIcon(m: Maneuver, color: Color, modifier: Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(width = w * 0.11f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun head(tip: Offset, angleDeg: Float) {
+            val a = Math.toRadians(angleDeg.toDouble())
+            val len = w * 0.22f
+            for (side in listOf(-1, 1)) {
+                val b = a + side * Math.toRadians(150.0)
+                drawLine(color, tip, Offset(tip.x + (len * sin(b)).toFloat(), tip.y - (len * cos(b)).toFloat()),
+                    strokeWidth = stroke.width, cap = StrokeCap.Round)
+            }
+        }
+        when (m) {
+            Maneuver.ARRIVE -> {
+                drawCircle(color, radius = w * 0.28f, style = stroke)
+                drawCircle(color, radius = w * 0.1f)
+            }
+            Maneuver.U_TURN -> {
+                val p = Path().apply {
+                    moveTo(w * 0.65f, h * 0.9f)
+                    lineTo(w * 0.65f, h * 0.4f)
+                    cubicTo(w * 0.65f, h * 0.1f, w * 0.3f, h * 0.1f, w * 0.3f, h * 0.4f)
+                    lineTo(w * 0.3f, h * 0.65f)
+                }
+                drawPath(p, color, style = stroke)
+                head(Offset(w * 0.3f, h * 0.68f), 180f)
+            }
+            Maneuver.ROUNDABOUT -> {
+                drawCircle(color, radius = w * 0.2f, center = Offset(w * 0.5f, h * 0.42f), style = stroke)
+                drawLine(color, Offset(w * 0.5f, h * 0.92f), Offset(w * 0.5f, h * 0.62f), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                head(Offset(w * 0.7f, h * 0.42f), 0f)
+            }
+            else -> {
+                val angle = when (m) {
+                    Maneuver.SLIGHT_LEFT -> -45f
+                    Maneuver.LEFT -> -90f
+                    Maneuver.SHARP_LEFT -> -135f
+                    Maneuver.SLIGHT_RIGHT -> 45f
+                    Maneuver.RIGHT -> 90f
+                    Maneuver.SHARP_RIGHT -> 135f
+                    Maneuver.KEEP_LEFT -> -30f
+                    Maneuver.KEEP_RIGHT -> 30f
+                    else -> 0f
+                }
+                val joint = Offset(w * 0.5f, h * 0.5f)
+                drawLine(color, Offset(w * 0.5f, h * 0.92f), joint, strokeWidth = stroke.width, cap = StrokeCap.Round)
+                val a = Math.toRadians(angle.toDouble())
+                val len = h * 0.4f
+                val tip = Offset(joint.x + (len * sin(a)).toFloat(), joint.y - (len * cos(a)).toFloat())
+                drawLine(color, joint, tip, strokeWidth = stroke.width, cap = StrokeCap.Round)
+                head(tip, angle)
+            }
+        }
+    }
+}
+
+/** "My location" crosshair for the recenter button. */
+@Composable
+private fun LocateIcon(color: Color) {
+    Canvas(Modifier.size(22.dp)) {
+        val r = size.minDimension / 2
+        drawCircle(color, radius = r * 0.55f, style = Stroke(width = r * 0.16f))
+        drawCircle(color, radius = r * 0.22f)
+        val c = center
+        for ((dx, dy) in listOf(0f to -1f, 0f to 1f, -1f to 0f, 1f to 0f)) {
+            drawLine(color, Offset(c.x + dx * r * 0.62f, c.y + dy * r * 0.62f), Offset(c.x + dx * r, c.y + dy * r),
+                strokeWidth = r * 0.16f, cap = StrokeCap.Round)
         }
     }
 }

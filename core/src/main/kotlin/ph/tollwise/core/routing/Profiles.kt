@@ -1,6 +1,7 @@
 package ph.tollwise.core.routing
 
 import com.graphhopper.config.CHProfile
+import com.graphhopper.config.LMProfile
 import com.graphhopper.config.Profile
 
 /**
@@ -33,4 +34,16 @@ object Profiles {
         RouteProfile.entries.map { Profile(it.id).setWeighting(TollWiseWeighting.NAME) }
 
     fun chProfiles(): List<CHProfile> = RouteProfile.entries.map { CHProfile(it.id) }
+
+    /**
+     * Landmarks (LM) for requests that can't use CH, i.e. routes that avoid an expressway.
+     * One preparation (fastest) is shared by all profiles: that is valid because the other profiles only ever make
+     * edges more expensive, never cheaper, so fastest-based estimates still never overestimate.
+     */
+    fun lmProfiles(): List<LMProfile> = RouteProfile.entries.map { p ->
+        LMProfile(p.id).apply { if (p != RouteProfile.FASTEST) setPreparationProfile(RouteProfile.FASTEST.id) }
+    }
+
+    /** Fewer landmarks keep the LM data (nodes × landmarks × 4 bytes) small enough to ship in the APK. */
+    const val LANDMARKS = 8
 }
