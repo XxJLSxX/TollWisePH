@@ -4,6 +4,8 @@ import android.util.Log
 import com.graphhopper.GHRequest
 import com.graphhopper.GraphHopper
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -43,12 +45,32 @@ class RouteEngine(private val graphDir: File) {
                 Log.i(TAG, "Graph loaded in ${(System.nanoTime() - t0) / 1_000_000} ms")
             }
         }
+        warmUp()
+    }
+
+    /**
+     * The first query on a fresh process is slow (class loading, JIT, memory-mapped pages faulting in).
+     * A short throwaway route per profile right after loading moves that cost off the user's first search.
+     */
+    private suspend fun warmUp() = withContext(Dispatchers.Default) {
+        val t0 = System.nanoTime()
+        // Makati to Quezon City: short, but crosses the dense Metro Manila part of the graph.
+        runCatching { route(LatLon(14.5547, 121.0244), LatLon(14.6760, 121.0437)) }
+        Log.i(TAG, "Warm-up done in ${(System.nanoTime() - t0) / 1_000_000} ms")
     }
 
     suspend fun route(from: LatLon, to: LatLon): List<RawRoute> = withContext(Dispatchers.Default) {
         val h = mutex.withLock { hopper } ?: error("Routing graph is not loaded")
         val t0 = System.nanoTime()
-        val routes = RouteProfile.entries.mapNotNull { profile ->
+        // The profiles are independent, and GraphHopper queries are thread-safe: run them in parallel.
+        val routes = RouteProfile.entries.map { profile -> async { routeOne(h, profile, from, to) } }
+            .awaitAll().filterNotNull()
+        Log.i(TAG, "Routed ${routes.size} profiles in ${(System.nanoTime() - t0) / 1_000_000} ms")
+        merge(routes)
+    }
+
+    private fun routeOne(h: GraphHopper, profile: RouteProfile, from: LatLon, to: LatLon): RawRoute? {
+        run {
             val rsp = h.route(
                 GHRequest(from.lat, from.lon, to.lat, to.lon)
                     .setProfile(profile.id)
@@ -57,11 +79,11 @@ class RouteEngine(private val graphDir: File) {
             )
             if (rsp.hasErrors()) {
                 Log.w(TAG, "${profile.id}: ${rsp.errors}")
-                return@mapNotNull null
+                return null
             }
             val path = rsp.best
             val geometry = RouteGeometry.from(path)
-            RawRoute(
+            return RawRoute(
                 profiles = listOf(profile),
                 points = geometry.points,
                 onTollRoad = geometry.onTollRoad,
@@ -72,8 +94,6 @@ class RouteEngine(private val graphDir: File) {
                     .distinct(),
             )
         }
-        Log.i(TAG, "Routed ${routes.size} profiles in ${(System.nanoTime() - t0) / 1_000_000} ms")
-        merge(routes)
     }
 
     /** Merges profiles that found the same route, so the user doesn't see duplicate cards. */
@@ -81,7 +101,11 @@ class RouteEngine(private val graphDir: File) {
         val merged = mutableListOf<RawRoute>()
         for (r in routes) {
             val same = merged.indexOfFirst {
-                kotlin.math.abs(it.distanceM - r.distanceM) < 1.0 && kotlin.math.abs(it.timeMs - r.timeMs) < 1000
+                // Same roads, within 0.5% (at least 100 m) and a minute: the same trip for the user,
+                // even if a ramp or a service road differs.
+                kotlin.math.abs(it.distanceM - r.distanceM) < maxOf(100.0, 0.005 * r.distanceM) &&
+                    kotlin.math.abs(it.timeMs - r.timeMs) < 60_000 &&
+                    it.roadRefs.toSet() == r.roadRefs.toSet()
             }
             if (same >= 0) merged[same] = merged[same].copy(profiles = merged[same].profiles + r.profiles)
             else merged += r

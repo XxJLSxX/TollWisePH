@@ -6,7 +6,10 @@ plugins {
 
 android {
     namespace = "ph.tollwise"
-    compileSdk = 36
+    // The current Compose libraries require compiling against API 37.1; the app still targets API 36.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId = "ph.tollwise"

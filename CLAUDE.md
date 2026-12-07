@@ -26,6 +26,8 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 .\gradlew.bat :graph-builder:run --args="roads fastest LAT1 LON1 LAT2 LON2"         # where a route changes road/toll status
 ```
 
+Emulator (AVD `TollWisePixel`, stored in `.devenv`): `emulator -avd TollWisePixel -no-snapshot -gpu swiftshader_indirect -feature -Vulkan -memory 4096`. With Vulkan on, the emulator's GPU hangs ("Timeout when waiting for the Qsri fence"). Fake GPS with `adb emu geo fix LON LAT` (longitude first). For screenshots use `adb shell screencap -p /sdcard/s.png; adb pull /sdcard/s.png <file>`: piping `exec-out` through PowerShell corrupts the PNG.
+
 The OSM extract comes from `https://download.geofabrik.de/asia/philippines-latest.osm.pbf` and is saved to `data/`. After a new extract, run `build`, then `plazas`, then `tolls`.
 
 ## Architecture
@@ -46,7 +48,8 @@ Gradle modules: `:core` (pure JVM, shared), `:graph-builder` (`tools/graph-build
 - `GraphInstaller`: the graph ships in the APK as `assets/graph.zip` (from `data/app-assets`, configured in `app/build.gradle.kts`). On first launch and after each app update it is unpacked to `filesDir/graph`.
 - `RouteEngine`: routes all profiles and merges identical routes.
 - `MainViewModel`: one `UiState`; follow mode uses `core/geo/RouteProgress`.
-- UI: Compose, with MapLibre (OpenFreeMap tiles) wrapped in `MapLibreView.kt`.
+- UI: Compose, with MapLibre (OpenFreeMap tiles) wrapped in `MapLibreView.kt`. Use the `android-sdk-opengl` artifact: the default `android-sdk` is Vulkan-only and crashes ("No Vulkan compatible GPU found") on devices and emulators without Vulkan. The blue location dot is a plain GeoJSON circle layer fed from the app's own Fused Location fixes. MapLibre's LocationComponent is not used.
+- `RouteEngine.load()` runs a throwaway warm-up route, and the three profiles are routed in parallel. A first query on a cold process otherwise takes seconds.
 - Place search: Photon (komoot).
 
 ## Toll data caveats

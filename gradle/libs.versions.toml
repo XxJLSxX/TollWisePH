@@ -16,7 +16,8 @@ junit = "4.13.2"
 
 [libraries]
 graphhopper-core = { module = "com.graphhopper:graphhopper-core", version.ref = "graphhopper" }
-maplibre-android = { module = "org.maplibre.gl:android-sdk", version.ref = "maplibre" }
+# OpenGL build: the default artifact is Vulkan-only and crashes on devices without Vulkan.
+maplibre-android = { module = "org.maplibre.gl:android-sdk-opengl", version.ref = "maplibre" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-material3 = { module = "androidx.compose.material3:material3" }

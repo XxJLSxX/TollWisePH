@@ -1,6 +1,5 @@
 package ph.tollwise.ui
 
-import android.annotation.SuppressLint
 import android.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -20,9 +19,6 @@ import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
-import org.maplibre.android.location.LocationComponentActivationOptions
-import org.maplibre.android.location.modes.CameraMode
-import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
@@ -46,6 +42,7 @@ private const val SRC_ALT = "routes-alt"
 private const val SRC_SELECTED = "route-selected"
 private const val SRC_PLAZAS = "plazas"
 private const val SRC_ENDS = "endpoints"
+private const val SRC_ME = "my-location"
 private const val BLUE = "#0B5FFF"
 
 /**
@@ -122,31 +119,40 @@ fun MapLibreView(
         ))
     }
 
-    // Blue dot for the user's position.
-    LaunchedEffect(s, locationEnabled) {
-        val m = map
-        if (s != null && m != null && locationEnabled) enableLocation(m, s, context)
+    // Blue dot for the user's position, fed from the app's own GPS fixes; while following, keep the
+    // camera on the user. Keyed on the style too, so a fix that arrived before the dot was ready still shows.
+    LaunchedEffect(s, locationEnabled, state.myLocation, state.follow != null) {
+        val m = map ?: return@LaunchedEffect
+        if (s == null) return@LaunchedEffect
+        val loc = state.myLocation.takeIf { locationEnabled }
+        s.getSourceAs<GeoJsonSource>(SRC_ME)?.setGeoJson(FeatureCollection.fromFeatures(
+            listOfNotNull(loc?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })
+        ))
+        if (loc == null) return@LaunchedEffect
+        if (state.follow != null) {
+            m.animateCamera(
+                CameraUpdateFactory.newCameraPosition(
+                    CameraPosition.Builder().target(LatLng(loc.lat, loc.lon)).zoom(16.0).tilt(45.0).build()
+                ),
+                800,
+            )
+        }
     }
 
-    // Camera moves: fit the selected route, or track the user while following.
-    LaunchedEffect(map, cameraRequest, state.follow != null) {
+    // Camera moves: fit the selected route, or centre on the user.
+    LaunchedEffect(map, cameraRequest, state.follow != null, state.selectedRoute?.raw) {
         val m = map ?: return@LaunchedEffect
-        val lc = m.locationComponent
-        if (state.follow != null && lc.isLocationComponentActivated) {
-            lc.cameraMode = CameraMode.TRACKING_GPS
-            lc.renderMode = RenderMode.GPS
-            lc.zoomWhileTracking(16.0)
-            lc.tiltWhileTracking(45.0)
-            return@LaunchedEffect
-        }
-        if (lc.isLocationComponentActivated) {
-            lc.cameraMode = CameraMode.NONE
-            lc.renderMode = RenderMode.COMPASS
-        }
+        if (state.follow != null) return@LaunchedEffect
         val route = state.selectedRoute
         if (route != null && route.raw.points.size >= 2) {
             val bounds = LatLngBounds.Builder().includes(route.raw.points.map { LatLng(it.lat, it.lon) }).build()
-            m.animateCamera(CameraUpdateFactory.newLatLngBounds(bounds, 80, 300, 80, 700), 600)
+            // Keep the route clear of the search card (top) and the route cards (bottom half).
+            val h = mapView.height.coerceAtLeast(1)
+            // Flat and north-up (follow mode leaves the map tilted), clear of the cards.
+            m.animateCamera(
+                CameraUpdateFactory.newLatLngBounds(bounds, 0.0, 0.0, 80, (h * 0.2).toInt(), 80, (h * 0.55).toInt()),
+                600,
+            )
         } else if (cameraRequest > 0) {
             state.myLocation?.let { m.animateCamera(CameraUpdateFactory.newLatLngZoom(LatLng(it.lat, it.lon), 14.0), 600) }
         }
@@ -205,16 +211,18 @@ private fun addRouteLayers(s: Style) {
         PropertyFactory.circleStrokeColor("#FFFFFF"),
         PropertyFactory.circleStrokeWidth(3f),
     ))
-}
-
-@SuppressLint("MissingPermission")
-private fun enableLocation(map: MapLibreMap, style: Style, context: android.content.Context) {
-    val lc = map.locationComponent
-    if (!lc.isLocationComponentActivated) {
-        lc.activateLocationComponent(
-            LocationComponentActivationOptions.builder(context, style).useDefaultLocationEngine(true).build()
-        )
-    }
-    lc.isLocationComponentEnabled = true
-    lc.renderMode = RenderMode.COMPASS
+    // The user's position, drawn last so it sits on top of the route.
+    s.addSource(GeoJsonSource(SRC_ME))
+    s.addLayer(CircleLayer("me-halo", SRC_ME).withProperties(
+        PropertyFactory.circleRadius(16f),
+        PropertyFactory.circleColor(BLUE),
+        PropertyFactory.circleOpacity(0.18f),
+    ))
+    s.addLayer(CircleLayer("me-dot", SRC_ME).withProperties(
+        PropertyFactory.circleRadius(8f),
+        PropertyFactory.circleColor(BLUE),
+        PropertyFactory.circleStrokeColor("#FFFFFF"),
+        PropertyFactory.circleStrokeWidth(3f),
+        PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
+    ))
 }

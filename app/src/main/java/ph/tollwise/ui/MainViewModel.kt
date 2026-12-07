@@ -241,8 +241,11 @@ class MainViewModel(private val app: AppContainer) : ViewModel() {
     /** The cheapest and fastest routes, for the badges on the route cards. */
     fun badges(routes: List<RouteOption>): Map<Int, List<String>> {
         if (routes.size < 2) return emptyMap()
-        val out = mutableMapOf<Int, MutableList<String>>()
-        val fastest = routes.indices.minBy { routes[it].raw.timeMs }
+        val out = sortedMapOf<Int, MutableList<String>>()
+        // Compare whole minutes, as displayed: on a tie the cheaper route is the "fastest".
+        val fastest = routes.indices.minWith(
+            compareBy<Int>({ Math.round(routes[it].raw.timeMs / 60_000.0) }, { routes[it].toll.total })
+        )
         val cheapest = routes.indices.minBy { routes[it].toll.total }
         out.getOrPut(fastest) { mutableListOf() } += "Fastest"
         if (routes[cheapest].toll.total < routes[fastest].toll.total) out.getOrPut(cheapest) { mutableListOf() } += "Cheapest"
