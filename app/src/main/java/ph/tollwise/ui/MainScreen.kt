@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -232,7 +233,7 @@ private fun SearchCard(state: UiState, vm: MainViewModel) {
                     PlaceRow(dot = Danger, text = state.to?.name ?: "Where to?", hint = state.to == null) { vm.edit(SearchField.TO) }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    VehicleChip(state.vehicle, vm::setVehicle)
+                    VehicleChip(state.vehicle, state.plateDigit, vm::setVehicle, vm::setPlateDigit)
                     Row {
                         TextButton(onClick = vm::swap) { Text("⇅", fontSize = 18.sp) }
                         if (state.to != null) TextButton(onClick = vm::clearRoutes) { Text("✕", fontSize = 16.sp) }
@@ -262,8 +263,10 @@ private fun PlaceRow(dot: Color, text: String, hint: Boolean = false, onClick: (
 }
 
 @Composable
-private fun VehicleChip(current: VehicleClass, onPick: (VehicleClass) -> Unit) {
+private fun VehicleChip(current: VehicleClass, plate: Int?, onPick: (VehicleClass) -> Unit, onPlate: (Int?) -> Unit) {
     var open by remember { mutableStateOf(false) }
+    var plateDialog by remember { mutableStateOf(false) }
+    if (plateDialog) PlateDialog(plate, onPick = { onPlate(it); plateDialog = false }, onDismiss = { plateDialog = false })
     Box {
         Text(
             "Class ${current.index + 1} ▾",
@@ -278,8 +281,41 @@ private fun VehicleChip(current: VehicleClass, onPick: (VehicleClass) -> Unit) {
             VehicleClass.entries.forEach { v ->
                 DropdownMenuItem(text = { Text(v.label) }, onClick = { onPick(v); open = false })
             }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text(if (plate == null) "Number coding: set plate…" else "Number coding: plate ending $plate") },
+                onClick = { open = false; plateDialog = true },
+            )
         }
     }
+}
+
+/** Picks the plate's last digit, which decides the number coding day on EDSA. */
+@Composable
+private fun PlateDialog(current: Int?, onPick: (Int?) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Last digit of your plate") },
+        text = {
+            Column {
+                Text(
+                    "Routes then avoid EDSA when it is your coding day and time (weekdays 7–10 AM and 5–8 PM). " +
+                        "Holidays and exemptions are not included, and other Metro Manila roads have coding too.",
+                    fontSize = 13.sp,
+                )
+                Spacer(Modifier.size(12.dp))
+                for (row in listOf(listOf(1, 2, 3, 4, 5), listOf(6, 7, 8, 9, 0))) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        row.forEach { d ->
+                            FilterChip(selected = d == current, onClick = { onPick(d) }, label = { Text("$d") })
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        dismissButton = { if (current != null) TextButton(onClick = { onPick(null) }) { Text("Clear") } },
+    )
 }
 
 @Composable
@@ -302,9 +338,11 @@ private fun SearchEditor(state: UiState, vm: MainViewModel) {
             if (state.searching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             TextButton(onClick = { vm.edit(null) }) { Text("Cancel") }
         }
-        // The list sizes to its content; imePadding on the list (not the card) keeps it above the keyboard
-        // without stretching the card down to it.
-        LazyColumn(Modifier.heightIn(max = 360.dp).imePadding()) {
+        // The list sizes to its content, up to the space left above the keyboard. (Padding the list by the keyboard
+        // height instead squeezed the results into one clipped row above an empty block.)
+        val keyboard = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+        val room = (LocalConfiguration.current.screenHeightDp.dp - keyboard - 170.dp).coerceIn(120.dp, 360.dp)
+        LazyColumn(Modifier.heightIn(max = room)) {
             if (state.editing == SearchField.FROM) {
                 item { SuggestionRow("My location", "Use GPS") { vm.pick(null) } }
             }
@@ -421,6 +459,14 @@ private fun RoutesPanel(state: UiState, vm: MainViewModel, onStart: () -> Unit) 
                     if (i == state.selected) SelectedRoute(route, badges[i].orEmpty(), onStart)
                     else CompactRoute(route, badges[i].orEmpty()) { vm.select(i) }
                 }
+                if (state.findingMore) {
+                    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Looking for routes through other expressways…", fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
                 Text(
                     "Toll rates as of ${state.tollDataUpdated}. ${state.vehicle.label}. Fees are a guide – always check the operator's posted rates.",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp),
@@ -434,7 +480,7 @@ private fun RoutesPanel(state: UiState, vm: MainViewModel, onStart: () -> Unit) 
 @Composable
 private fun AvoidChips(state: UiState, vm: MainViewModel) {
     Column(Modifier.padding(top = 10.dp, start = 12.dp, end = 12.dp)) {
-        Text("Expressways to use", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Roads to use", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             state.expresswayChoices.forEach { e ->
                 val on = e !in state.avoid
@@ -474,14 +520,14 @@ private fun SelectedRoute(route: RouteOption, badges: List<String>, onStart: () 
             Text(formatDistance(route.raw.distanceM), color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = 3.dp))
             Spacer(Modifier.weight(1f))
-            Text(tollLabel(route.toll), fontSize = 20.sp, fontWeight = FontWeight.Bold,
-                color = if (route.toll.charges.isEmpty()) Good else MaterialTheme.colorScheme.onSurface)
+            Text(tollLabel(route), fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                color = if (route.toll.charges.isEmpty() && !route.feeUnknown) Good else MaterialTheme.colorScheme.onSurface)
         }
-        if (route.toll.expressways.isNotEmpty()) {
-            Text(route.toll.expressways.joinToString(" → "), fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (route.raw.via.isNotEmpty() && route.raw.prefer.isEmpty()) {
+            Text("Via ${route.raw.via}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        TollDetails(route.toll)
+        route.codingNote?.let { CodingWarning(it) }
+        TollDetails(route)
         Spacer(Modifier.size(8.dp))
         Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("Start") }
     }
@@ -502,29 +548,55 @@ private fun CompactRoute(route: RouteOption, badges: List<String>, onClick: () -
     ) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(route.label, fontWeight = FontWeight.Medium, fontSize = 14.sp)
+                Text(route.label, fontWeight = FontWeight.Medium, fontSize = 14.sp, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 badges.forEach { Badge(it) }
             }
-            Text("${formatDuration(route.raw.timeMs)} · ${formatDistance(route.raw.distanceM)}", fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("${formatDuration(route.raw.timeMs)} · ${formatDistance(route.raw.distanceM)}" +
+                (if (route.raw.prefer.isEmpty() && route.raw.via.isNotEmpty()) " · ${route.raw.via}" else ""),
+                fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (route.codingNote != null) Text("⚠ ${route.codingNote}", fontSize = 12.sp, color = Danger)
         }
-        Text(tollLabel(route.toll), fontWeight = FontWeight.Bold,
-            color = if (route.toll.charges.isEmpty()) Good else MaterialTheme.colorScheme.onSurface)
+        Text(tollLabel(route), fontWeight = FontWeight.Bold,
+            color = if (route.toll.charges.isEmpty() && !route.feeUnknown) Good else MaterialTheme.colorScheme.onSurface)
     }
 }
 
-private fun tollLabel(t: TollBreakdown): String = when {
-    t.charges.isEmpty() -> "No tolls"
-    t.hasUnknownFees && t.total == 0.0 -> "Toll ₱?"
-    t.hasUnknownFees -> formatPeso(t.total) + "+"
-    t.hasEstimates -> "≈" + formatPeso(t.total)
-    else -> formatPeso(t.total)
+private fun tollLabel(route: RouteOption): String {
+    val t = route.toll
+    return when {
+        t.charges.isEmpty() && !route.feeUnknown -> "No tolls"
+        route.feeUnknown && t.total == 0.0 -> "Toll ₱?"
+        route.feeUnknown -> formatPeso(t.total) + "+"
+        t.hasEstimates -> "≈" + formatPeso(t.total)
+        else -> formatPeso(t.total)
+    }
 }
 
 @Composable
-private fun TollDetails(t: TollBreakdown) {
-    if (t.charges.isEmpty()) return
+private fun CodingWarning(text: String) {
+    Text(
+        "⚠ $text",
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = Danger,
+        modifier = Modifier.padding(top = 2.dp),
+    )
+}
+
+@Composable
+private fun TollDetails(route: RouteOption) {
+    val t = route.toll
+    if (t.charges.isEmpty() && route.missingFees.isEmpty()) return
     Column(Modifier.padding(top = 8.dp)) {
+        // Expressways on the route whose plazas the toll data can't place yet: their fee is not in the total.
+        route.missingFees.forEach { e ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                Text("${e.label}  ", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                Text("fee not in the toll data yet", fontSize = 13.sp, modifier = Modifier.weight(1f))
+                Text("unknown", fontSize = 13.sp)
+            }
+        }
         t.charges.forEach { c ->
             Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 Text("${c.expressway}  ", fontWeight = FontWeight.Medium, fontSize = 13.sp)
@@ -624,7 +696,9 @@ private fun FollowPanel(state: UiState, vm: MainViewModel) {
                     (stop.charge.fee?.takeIf { stop.role != StopRole.ENTRY }?.let { " · ≈${formatPeso(it)}" } ?: ""),
                     fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             } else {
-                Text("No more toll plazas", fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                val anyStops = route?.toll?.stops?.isNotEmpty() == true
+                Text(if (anyStops) "No more toll plazas" else "No toll plazas on this route", fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium)
             }
             HorizontalDivider(Modifier.padding(vertical = 10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -633,7 +707,7 @@ private fun FollowPanel(state: UiState, vm: MainViewModel) {
                     val eta = DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(System.currentTimeMillis() + f.remainingMs))
                     Text("${formatDistance(f.remainingM)} · arrive $eta", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                route?.let { Text(tollLabel(it.toll), fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+                route?.let { Text(tollLabel(it), fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
                 Spacer(Modifier.width(4.dp))
                 TextButton(onClick = { vm.setVoiceMuted(!state.voiceMuted) }) {
                     Text(if (state.voiceMuted) "🔇" else "🔊", fontSize = 18.sp)

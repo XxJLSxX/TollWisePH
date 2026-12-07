@@ -8,11 +8,12 @@ Pick a destination and TollWise shows up to three routes side by side: the faste
 
 ## Features
 
-- **Three route profiles**: *Fastest*, *Expressway* and *No toll*. Routes that come out identical are merged.
+- **All the sensible routes**: *Fastest*, *Expressway* and *No toll*, plus routes through other nearby expressways. To Imus, for example, you see CAVITEX, Skyway → SLEX → MCX and SLEX → MCX side by side, each with its toll. Routes that come out the same are merged.
 - **Toll estimates** for Class 1, 2 and 3 vehicles, from curated toll rate matrices. When a fare is unknown, the app says so instead of showing ₱0.
 - **Choose your expressways**: switch Skyway, SLEX, STAR, NLEX, SCTEX, TPLEX, CAVITEX, CALAX and others on or off, and every route option avoids the ones you turned off. For example, switch SLEX off to take Skyway instead.
 - **Toll plazas on the map**: yellow dots mark the plazas where you pay. Tap one for its fee and which RFID (Easytrip or Autosweep) to use.
-- **Turn-by-turn navigation** with English voice prompts, a heading-up map, automatic rerouting when you leave the route, and arrival detection.
+- **Turn-by-turn navigation** with English voice prompts, a heading-up map with an arrow for your car, the route trimmed as you drive it, automatic rerouting when you leave the route, and arrival detection.
+- **Number coding on EDSA**: set your plate's last digit and, on your coding day from 7–10 AM and 5–8 PM, routes avoid EDSA (tap the EDSA chip to use it anyway). Holidays and exemptions are not included.
 - **Toll plaza alerts**: a notification and a voice prompt before each plaza, with the fee and RFID.
 - **Offline routing** with [GraphHopper](https://www.graphhopper.com/) on an OpenStreetMap graph that ships inside the app.
 - **Map** by [MapLibre](https://maplibre.org/) with [OpenFreeMap](https://openfreemap.org/) tiles.

@@ -16,6 +16,7 @@ import ph.tollwise.core.routing.EdgeExpressways
 import ph.tollwise.core.routing.Expressway
 import ph.tollwise.core.routing.HopperFactory
 import ph.tollwise.core.routing.ROUTE_PATH_DETAILS
+import ph.tollwise.core.routing.RouteAlternatives
 import ph.tollwise.core.routing.RouteGeometry
 import ph.tollwise.core.routing.TollWiseHopper
 import ph.tollwise.core.routing.applyAvoid
@@ -50,10 +51,12 @@ fun main(args: Array<String>) {
         "expressways" -> expressways()
         "plazas" -> plazas()
         "route" -> route(
-            args.drop(1).filterNot { it.startsWith("avoid=") || it.startsWith("track=") || it == "steps" }.map { it.toDouble() },
+            args.drop(1).filter { it.first().isDigit() || it.first() == '-' }.map { it.toDouble() },
             Expressway.parseList(args.firstOrNull { it.startsWith("avoid=") }?.removePrefix("avoid=")),
             showSteps = "steps" in args,
             trackFile = args.firstOrNull { it.startsWith("track=") }?.removePrefix("track=")?.let(::File),
+            prefer = Expressway.parseList(args.firstOrNull { it.startsWith("prefer=") }?.removePrefix("prefer=")),
+            alternatives = "alts" in args,
         )
         "tags" -> expresswayTags()
         "tolls" -> TollDataBuilder.build()
@@ -226,52 +229,102 @@ fun roadChanges(profile: RouteProfile, c: List<Double>) {
 /**
  * @param trackFile if set, the fastest route's points about every 100 m are written there as "lon lat" lines,
  *   to replay as fake GPS on the emulator (`adb emu geo fix LON LAT`).
+ * @param prefer expressways to favour (as the app does to find alternatives).
+ * @param alternatives also list the alternatives the app offers (see [RouteAlternatives]).
  */
-fun route(c: List<Double>, avoid: Set<Expressway> = emptySet(), showSteps: Boolean = false, trackFile: File? = null) {
-    require(c.size == 4) { "route needs LAT1 LON1 LAT2 LON2 [avoid=SKYWAY,STAR] [steps] [track=FILE]" }
+fun route(
+    c: List<Double>,
+    avoid: Set<Expressway> = emptySet(),
+    showSteps: Boolean = false,
+    trackFile: File? = null,
+    prefer: Set<Expressway> = emptySet(),
+    alternatives: Boolean = false,
+) {
+    require(c.size == 4) { "route needs LAT1 LON1 LAT2 LON2 [avoid=SKYWAY,STAR] [prefer=SLEX] [alts] [steps] [track=FILE]" }
     val hopper = HopperFactory.create(GRAPH_DIR)
     check(hopper.load()) { "No graph in $GRAPH_DIR – run the build command first" }
     val tollFile = File("app/src/main/assets/tolls.json")
     val calculator = if (tollFile.exists()) TollCalculator(TollDataset.parse(tollFile.readText())) else null
     if (avoid.isNotEmpty()) println("Avoiding: ${avoid.joinToString { it.label }} (LM routing)")
-    for (profile in RouteProfile.entries) {
-        repeat(2) { attempt -> // the first run warms up the JVM; the second gives a realistic timing
+    if (prefer.isNotEmpty()) println("Preferring: ${prefer.joinToString { it.label }} (LM routing)")
+
+    /** Routes twice: the first run warms up the JVM; the second gives a realistic timing. */
+    fun routeTimed(profile: RouteProfile, prefer: Set<Expressway>): Pair<com.graphhopper.GHResponse, Long> {
+        var result: Pair<com.graphhopper.GHResponse, Long>? = null
+        repeat(2) {
             val t0 = System.nanoTime()
             val rsp = hopper.route(
                 GHRequest(c[0], c[1], c[2], c[3]).setProfile(profile.id)
                     .setLocale(Locale.ENGLISH)
                     .setPathDetails(ROUTE_PATH_DETAILS)
-                    .applyAvoid(avoid)
+                    .applyAvoid(avoid, prefer)
             )
-            val ms = (System.nanoTime() - t0) / 1_000_000
-            if (attempt == 1) {
-                if (rsp.hasErrors()) {
-                    println("${profile.label}: ERROR ${rsp.errors}")
-                } else {
-                    val path = rsp.best
-                    val refs = path.pathDetails["street_ref"].orEmpty()
-                        .mapNotNull { it.value as? String }.filter { it.isNotBlank() }.distinct()
-                    println("%-11s %6.1f km  %5d min  %4d ms  roads: %s".format(
-                        profile.label, path.distance / 1000, path.time / 60_000, ms, refs.take(12).joinToString(" > ")))
-                    val geo = RouteGeometry.from(path, hopper.edgeExpressways)
-                    if (trackFile != null && profile == RouteProfile.FASTEST) writeTrack(geo.points, trackFile)
-                    println("            expressways: " + geo.expressways.joinToString(" > ") { it.label })
-                    if (showSteps) geo.steps.forEach { s ->
-                        println("              @%-5d %6.0f m  %-12s %s".format(s.pointIndex, s.distanceM, s.maneuver, s.text))
-                    }
-                    if (calculator != null) {
-                        val t0Toll = System.nanoTime()
-                        val tolls = calculator.calculate(geo.points, VehicleClass.CLASS_1, geo.onTollRoad)
-                        val tollMs = (System.nanoTime() - t0Toll) / 1_000_000
-                        println("            tolls (Class 1): ₱%.0f%s  [%d ms]".format(
-                            tolls.total, if (tolls.hasUnknownFees) " + unknown" else "", tollMs))
-                        tolls.charges.forEach { c ->
-                            println("              %-16s %-40s %s".format(c.expressway, c.description, c.fee?.let { "₱%.0f".format(it) } ?: "?"))
-                        }
-                        println("            stops: " + tolls.stops.joinToString { "${it.role.name.lowercase()} ${it.hit.plaza.name}" })
-                    }
-                }
+            result = rsp to (System.nanoTime() - t0) / 1_000_000
+        }
+        return result!!
+    }
+
+    fun report(label: String, rsp: com.graphhopper.GHResponse, ms: Long, profile: RouteProfile) {
+        if (rsp.hasErrors()) {
+            println("$label: ERROR ${rsp.errors}")
+            return
+        }
+        val path = rsp.best
+        val refs = path.pathDetails["street_ref"].orEmpty()
+            .mapNotNull { it.value as? String }.filter { it.isNotBlank() }.distinct()
+        println("%-11s %6.1f km  %5d min  %4d ms  roads: %s".format(
+            label, path.distance / 1000, path.time / 60_000, ms, refs.take(12).joinToString(" > ")))
+        val geo = RouteGeometry.from(path, hopper.edgeExpressways)
+        if (trackFile != null && profile == RouteProfile.FASTEST && label == profile.label) writeTrack(geo.points, trackFile)
+        println("            expressways: " + geo.expressways.joinToString(" > ") { it.label })
+        if (showSteps) geo.steps.forEach { s ->
+            println("              @%-5d %6.0f m  %-12s %s".format(s.pointIndex, s.distanceM, s.maneuver, s.text))
+        }
+        if (calculator != null) {
+            val t0Toll = System.nanoTime()
+            val tolls = calculator.calculate(geo.points, VehicleClass.CLASS_1, geo.onTollRoad)
+            val tollMs = (System.nanoTime() - t0Toll) / 1_000_000
+            println("            tolls (Class 1): ₱%.0f%s  [%d ms]".format(
+                tolls.total, if (tolls.hasUnknownFees) " + unknown" else "", tollMs))
+            tolls.charges.forEach { c ->
+                println("              %-16s %-40s %s".format(c.expressway, c.description, c.fee?.let { "₱%.0f".format(it) } ?: "?"))
             }
+            println("            stops: " + tolls.stops.joinToString { "${it.role.name.lowercase()} ${it.hit.plaza.name}" })
+            val missing = Expressway.missingFees(geo.expresswayMetres, tolls.plazas.map { it.system.id }.toSet())
+            if (missing.isNotEmpty()) println("            fee unknown (no plaza data): " + missing.joinToString { it.label })
+        }
+    }
+
+    val found = mutableListOf<Set<Expressway>>()
+    val used = HashSet<Expressway>()
+    var fastestMs = Long.MAX_VALUE
+    for (profile in RouteProfile.entries) {
+        val (rsp, ms) = routeTimed(profile, prefer)
+        report(profile.label, rsp, ms, profile)
+        if (!rsp.hasErrors()) {
+            val geo = RouteGeometry.from(rsp.best, hopper.edgeExpressways)
+            found += RouteAlternatives.key(geo.expressways)
+            used += geo.expressways
+            fastestMs = minOf(fastestMs, rsp.best.time)
+        }
+    }
+    if (alternatives) {
+        val t0 = System.nanoTime()
+        val candidates = RouteAlternatives.candidates(hopper, LatLon(c[0], c[1]), LatLon(c[2], c[3]), avoid, used)
+        println("Alternatives: trying ${candidates.joinToString { it.label }} [${(System.nanoTime() - t0) / 1_000_000} ms to pick]")
+        for (e in candidates) {
+            val (rsp, ms) = routeTimed(RouteProfile.FASTEST, setOf(e))
+            if (rsp.hasErrors()) { println("  ${e.label}: ERROR ${rsp.errors}"); continue }
+            val geo = RouteGeometry.from(rsp.best, hopper.edgeExpressways)
+            val key = RouteAlternatives.key(geo.expressways)
+            val verdict = when {
+                e !in key -> "skip: doesn't use ${e.label}"
+                RouteAlternatives.tooSlow(rsp.best.time, fastestMs) -> "skip: too slow"
+                key in found -> "skip: same expressways as another option"
+                else -> { found += key; "OFFER" }
+            }
+            println("  prefer ${e.label}: $verdict")
+            report("  Via ${e.label}", rsp, ms, RouteProfile.FASTEST)
         }
     }
     hopper.close()

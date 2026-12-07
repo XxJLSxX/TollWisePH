@@ -25,6 +25,7 @@ import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
@@ -34,6 +35,8 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
+import ph.tollwise.core.geo.Geo
 import ph.tollwise.core.geo.LatLon
 
 /** Free OpenStreetMap vector tiles, no API key needed. */
@@ -44,6 +47,9 @@ private const val SRC_SELECTED = "route-selected"
 private const val SRC_PLAZAS = "plazas"
 private const val SRC_ENDS = "endpoints"
 private const val SRC_ME = "my-location"
+private const val SRC_ARROW = "my-heading"
+/** Length of the location arrow on screen. */
+private const val ARROW_DP = 34.0
 private const val BLUE = "#0B5FFF"
 /** Toll plaza dots. MainScreen's legend uses the same colour. */
 const val PLAZA_YELLOW = "#FFC629"
@@ -68,6 +74,7 @@ fun MapLibreView(
     val mapView = remember { MapView(context).apply { onCreate(null) } }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
+    var zoom by remember { mutableStateOf(10.0) }
     val longPress by rememberUpdatedState(onLongPress)
     val stopClick by rememberUpdatedState(onStopClick)
 
@@ -99,6 +106,8 @@ fun MapLibreView(
                 stopClick(hit)
                 hit != null
             }
+            // The arrow is sized for the zoom: redraw it when the camera settles.
+            m.addOnCameraIdleListener { zoom = m.cameraPosition.zoom }
             m.setStyle(Style.Builder().fromUri(STYLE_URL)) { s ->
                 addRouteLayers(s)
                 style = s
@@ -110,20 +119,26 @@ fun MapLibreView(
         }
     }
 
-    // Draw routes, plazas and endpoints whenever they change.
+    // Draw routes, plazas and endpoints whenever they change. While navigating, the part already driven is cut off
+    // (redrawn every 10 m), and so are the other options and the plazas passed.
     val s = style
-    LaunchedEffect(s, state.routes, state.selected, state.from, state.to, state.myLocation == null) {
+    val follow = state.follow
+    val drivenM = follow?.let { Math.floor(it.alongM / 10.0) * 10.0 }
+    LaunchedEffect(s, state.routes, state.selected, state.from, state.to, state.myLocation == null, drivenM) {
         if (s == null) return@LaunchedEffect
         val selected = state.selectedRoute
         s.getSourceAs<GeoJsonSource>(SRC_ALT)?.setGeoJson(FeatureCollection.fromFeatures(
-            state.routes.filterIndexed { i, _ -> i != state.selected }.map { Feature.fromGeometry(line(it.raw.points)) }
+            if (drivenM != null) emptyList()
+            else state.routes.filterIndexed { i, _ -> i != state.selected }.map { Feature.fromGeometry(line(it.raw.points)) }
         ))
+        val ahead = selected?.raw?.points?.let { if (drivenM != null) remaining(it, follow!!.alongM) else it }
         s.getSourceAs<GeoJsonSource>(SRC_SELECTED)?.setGeoJson(FeatureCollection.fromFeatures(
-            listOfNotNull(selected?.let { Feature.fromGeometry(line(it.raw.points)) })
+            listOfNotNull(ahead?.takeIf { it.size >= 2 }?.let { Feature.fromGeometry(line(it)) })
         ))
         // Only the plazas where the driver stops or pays, not every ramp the route drives past.
         s.getSourceAs<GeoJsonSource>(SRC_PLAZAS)?.setGeoJson(FeatureCollection.fromFeatures(
-            selected?.toll?.stops.orEmpty().mapIndexed { i, stop ->
+            selected?.toll?.stops.orEmpty().mapIndexedNotNull { i, stop ->
+                if (drivenM != null && stop.hit.alongRouteM - selected!!.tollOffsetM < follow!!.alongM - 20) return@mapIndexedNotNull null
                 Feature.fromGeometry(Point.fromLngLat(stop.hit.plaza.lon, stop.hit.plaza.lat)).apply {
                     addNumberProperty("idx", i)
                     addStringProperty("name", stop.hit.plaza.name)
@@ -131,7 +146,7 @@ fun MapLibreView(
             }
         ))
         val ends = listOfNotNull(
-            state.from?.location?.let { it to "from" },
+            state.from?.location?.takeIf { drivenM == null }?.let { it to "from" },
             state.to?.location?.let { it to "to" },
         )
         s.getSourceAs<GeoJsonSource>(SRC_ENDS)?.setGeoJson(FeatureCollection.fromFeatures(
@@ -139,25 +154,34 @@ fun MapLibreView(
         ))
     }
 
-    // Blue dot for the user's position, fed from the app's own GPS fixes; while following, keep the
-    // camera on the user, heading-up. Keyed on the style too, so a fix that arrived before the dot was ready still shows.
+    // The user's position, fed from the app's own GPS fixes: an arrow pointing the way the car goes (a dot until the
+    // direction is known). While following, keep the camera on the user, heading-up. Keyed on the style too, so a fix
+    // that arrived before the layers were ready still shows.
     val following = state.follow != null
-    LaunchedEffect(s, locationEnabled, state.myLocation, following, cameraRequest) {
+    val heading: Double? = state.follow?.bearing ?: state.myBearing?.toDouble()
+    LaunchedEffect(s, locationEnabled, state.myLocation, following, cameraRequest, heading, zoom) {
         val m = map ?: return@LaunchedEffect
         if (s == null) return@LaunchedEffect
         val loc = state.myLocation.takeIf { locationEnabled }
+        val f = state.follow
+        // While following, size the arrow for the zoom the camera is moving to.
+        val arrowZoom = if (f != null) followZoom(f) else zoom
         s.getSourceAs<GeoJsonSource>(SRC_ME)?.setGeoJson(FeatureCollection.fromFeatures(
-            listOfNotNull(loc?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })
+            listOfNotNull(loc?.takeIf { heading == null }?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })
         ))
-        if (loc == null) return@LaunchedEffect
-        val f = state.follow ?: return@LaunchedEffect
+        s.getSourceAs<GeoJsonSource>(SRC_ARROW)?.setGeoJson(FeatureCollection.fromFeatures(
+            listOfNotNull(loc?.let { l ->
+                heading?.let { Feature.fromGeometry(arrow(l, it, ARROW_DP * metresPerDp(arrowZoom, l.lat))) }
+            })
+        ))
+        if (loc == null || f == null) return@LaunchedEffect
         // The user sits in the lower part of the screen, so more of the road ahead is visible.
         val h = mapView.height.toDouble().coerceAtLeast(1.0)
         m.animateCamera(
             CameraUpdateFactory.newCameraPosition(
                 CameraPosition.Builder()
                     .target(LatLng(loc.lat, loc.lon))
-                    .zoom(if (f.next?.onExpressway == true || f.nextInM > 2000) 15.0 else 16.5)
+                    .zoom(followZoom(f))
                     .tilt(50.0)
                     .bearing(f.bearing)
                     .padding(0.0, h * 0.35, 0.0, 0.0)
@@ -190,7 +214,51 @@ fun MapLibreView(
     AndroidView(factory = { mapView }, modifier = modifier)
 }
 
+/** Closer in town, where turns come quickly; further out on expressways and long stretches. */
+private fun followZoom(f: FollowState): Double = if (f.next?.onExpressway == true || f.nextInM > 2000) 15.0 else 16.5
+
 private fun line(points: List<LatLon>) = LineString.fromLngLats(points.map { Point.fromLngLat(it.lon, it.lat) })
+
+/** The route from [alongM] metres to its end: the part still to drive, starting exactly at the car. */
+private fun remaining(points: List<LatLon>, alongM: Double): List<LatLon> {
+    if (alongM <= 0.0) return points
+    var walked = 0.0
+    for (i in 0 until points.size - 1) {
+        val d = Geo.distanceM(points[i], points[i + 1])
+        if (walked + d >= alongM) {
+            val f = if (d > 0) (alongM - walked) / d else 0.0
+            val a = points[i]
+            val b = points[i + 1]
+            val cut = LatLon(a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f)
+            return listOf(cut) + points.subList(i + 1, points.size)
+        }
+        walked += d
+    }
+    return points.takeLast(1)
+}
+
+/**
+ * A navigation arrow at [at], pointing to [bearing] (degrees clockwise from north), [lengthM] long, as a map polygon.
+ * Drawn as geometry rather than an icon: icons need the symbol renderer, which some emulator GPUs don't draw.
+ */
+private fun arrow(at: LatLon, bearing: Double, lengthM: Double): Polygon {
+    val b = Math.toRadians(bearing)
+    val cosLat = Math.cos(Math.toRadians(at.lat))
+    // Arrow pointing north in metres around its centre: tip, right wing, notch, left wing.
+    val shape = listOf(0.0 to 0.5, 0.38 to -0.5, 0.0 to -0.22, -0.38 to -0.5, 0.0 to 0.5)
+    val ring = shape.map { (x0, y0) ->
+        val x = x0 * lengthM
+        val y = y0 * lengthM
+        val east = x * Math.cos(b) + y * Math.sin(b)
+        val north = -x * Math.sin(b) + y * Math.cos(b)
+        Point.fromLngLat(at.lon + east / (111_320.0 * cosLat), at.lat + north / 110_540.0)
+    }
+    return Polygon.fromLngLats(listOf(ring))
+}
+
+/** Metres per screen dp at [zoom] and [lat] (MapLibre tiles are 512 dp wide). */
+private fun metresPerDp(zoom: Double, lat: Double): Double =
+    78_271.517 * Math.cos(Math.toRadians(lat)) / Math.pow(2.0, zoom)
 
 private fun addRouteLayers(s: Style) {
     s.addSource(GeoJsonSource(SRC_ALT))
@@ -251,11 +319,22 @@ private fun addRouteLayers(s: Style) {
         PropertyFactory.circleColor(BLUE),
         PropertyFactory.circleOpacity(0.18f),
     ))
+    // A dot until the direction of travel is known (SRC_ME is empty then), then an arrow lying on the road.
     s.addLayer(CircleLayer("me-dot", SRC_ME).withProperties(
         PropertyFactory.circleRadius(8f),
         PropertyFactory.circleColor(BLUE),
         PropertyFactory.circleStrokeColor("#FFFFFF"),
         PropertyFactory.circleStrokeWidth(3f),
         PropertyFactory.circlePitchAlignment(Property.CIRCLE_PITCH_ALIGNMENT_MAP),
+    ))
+    s.addSource(GeoJsonSource(SRC_ARROW))
+    s.addLayer(FillLayer("me-arrow", SRC_ARROW).withProperties(
+        PropertyFactory.fillColor(BLUE),
+        PropertyFactory.fillAntialias(true),
+    ))
+    s.addLayer(LineLayer("me-arrow-edge", SRC_ARROW).withProperties(
+        PropertyFactory.lineColor("#FFFFFF"),
+        PropertyFactory.lineWidth(2.5f),
+        PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
     ))
 }

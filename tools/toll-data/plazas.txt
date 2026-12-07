@@ -91,6 +91,8 @@ Batangas = Batangas City Toll Plaza
 [cavitex]
 Parañaque = Kabihasnan Toll Plaza
 Kawit = Kawit Toll Plaza
+# End of the R-1 Extension at Zapote (Bacoor). The OSM booth sits past the end of the toll-tagged road.
+Bacoor/Zapote = !14.47307,120.96636
 Sucat Rd./Dr. A. Santos Ave. = Sucat Toll Plaza
 
 [calax]

@@ -2,6 +2,7 @@ package ph.tollwise.core.routing
 
 import com.graphhopper.ResponsePath
 import com.graphhopper.util.Instruction
+import ph.tollwise.core.geo.Geo
 import ph.tollwise.core.geo.LatLon
 import ph.tollwise.core.nav.NavStep
 import ph.tollwise.core.nav.Maneuver
@@ -24,6 +25,21 @@ class RouteGeometry(
     val expressways: List<Expressway>
         get() = expresswayCodes.asSequence().map { it.toInt() }.filter { it != 0 }.distinct()
             .mapNotNull { Expressway.fromCode(it) }.toList()
+
+    /**
+     * Metres driven on each road of [Expressway]. Tolled expressways count only where the segment is on a toll road:
+     * some stretches named "South Luzon Expressway" are free.
+     */
+    val expresswayMetres: Map<Expressway, Double>
+        get() {
+            val out = HashMap<Expressway, Double>()
+            for (i in expresswayCodes.indices) {
+                val e = Expressway.fromCode(expresswayCodes[i].toInt()) ?: continue
+                if (e.tolled && !onTollRoad[i]) continue
+                out[e] = (out[e] ?: 0.0) + Geo.distanceM(points[i], points[i + 1])
+            }
+            return out
+        }
 
     companion object {
         fun from(path: ResponsePath, edges: EdgeExpressways? = null): RouteGeometry {
@@ -65,7 +81,7 @@ class RouteGeometry(
                 var text = ins.getTurnDescription(tr).replaceFirstChar { it.uppercase() }
                 if (tollStart != null && ins.sign != Instruction.FINISH) {
                     val expressway = (tollStart until end).asSequence()
-                        .map { codes.getOrNull(it)?.toInt() ?: 0 }.firstOrNull { it != 0 }?.let { Expressway.fromCode(it) }
+                        .mapNotNull { Expressway.fromCode(codes.getOrNull(it)?.toInt() ?: 0) }.firstOrNull { it.tolled }
                     text += if (expressway != null) " (${expressway.label}, toll)" else " (toll road)"
                 }
                 out += NavStep(

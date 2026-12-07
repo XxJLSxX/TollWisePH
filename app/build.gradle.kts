@@ -8,7 +8,7 @@ plugins {
  * The app's version, semantic versioning (MAJOR.MINOR.PATCH). Bump it for every release; it is the only place.
  * versionCode is derived from it (MAJOR*10000 + MINOR*100 + PATCH), so MINOR and PATCH must stay below 100.
  */
-val appVersion = "0.0.2"
+val appVersion = "0.0.3"
 
 /** How many release APKs to keep in releases/. Older ones are deleted when a new release is built. */
 val keptReleases = 5

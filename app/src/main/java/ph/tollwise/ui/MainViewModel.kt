@@ -2,6 +2,7 @@ package ph.tollwise.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import ph.tollwise.AppContainer
+import ph.tollwise.core.coding.NumberCoding
 import ph.tollwise.core.geo.Geo
 import ph.tollwise.core.geo.LatLon
 import ph.tollwise.core.geo.RouteProgress
@@ -22,6 +24,7 @@ import ph.tollwise.core.toll.VehicleClass
 import ph.tollwise.data.Place
 import ph.tollwise.location.Fix
 import ph.tollwise.routing.RawRoute
+import java.time.LocalDateTime
 
 sealed interface GraphState {
     data object Checking : GraphState
@@ -42,8 +45,18 @@ data class RouteOption(
     val drivenPoints: List<LatLon> = emptyList(),
     val drivenFlags: BooleanArray = BooleanArray(0),
     val tollOffsetM: Double = 0.0,
+    /** Set when the route is on EDSA during number coding for the user's plate: "Coding on EDSA, 7–10 AM". */
+    val codingNote: String? = null,
 ) {
-    val label: String get() = raw.profiles.joinToString(" · ") { it.label }
+    val label: String
+        get() = if (raw.prefer.isNotEmpty()) "Via ${raw.via}" else raw.profiles.joinToString(" · ") { it.label }
+
+    /** Tolled expressways on the route whose fee the toll data can't work out (no plaza location yet). */
+    val missingFees: List<Expressway>
+        get() = Expressway.missingFees(raw.expresswayMetres, toll.plazas.map { it.system.id }.toSet())
+
+    /** Some fee on this route is unknown: the total leaves it out. */
+    val feeUnknown: Boolean get() = toll.hasUnknownFees || missingFees.isNotEmpty()
 }
 
 /** Live trip state while following a route. */
@@ -60,6 +73,8 @@ data class FollowState(
     val rerouting: Boolean = false,
     /** Map rotation, degrees clockwise from north. */
     val bearing: Double = 0.0,
+    /** How far along the current route the car is, in metres: the map hides the part already driven. */
+    val alongM: Double = 0.0,
 )
 
 /** Which search box is being edited. */
@@ -69,6 +84,8 @@ data class UiState(
     val graph: GraphState = GraphState.Checking,
     val vehicle: VehicleClass = VehicleClass.CLASS_1,
     val myLocation: LatLon? = null,
+    /** Direction of travel from GPS, degrees clockwise from north, for the location arrow. Null until moving. */
+    val myBearing: Float? = null,
     /** Null means "my location". */
     val from: Place? = null,
     val to: Place? = null,
@@ -78,6 +95,8 @@ data class UiState(
     val searching: Boolean = false,
     val routing: Boolean = false,
     val routes: List<RouteOption> = emptyList(),
+    /** True while more options (other expressways) are being looked for, after the first ones are shown. */
+    val findingMore: Boolean = false,
     val selected: Int = 0,
     /** Expressways the user switched off. Every route option avoids them. */
     val avoid: Set<Expressway> = emptySet(),
@@ -90,6 +109,8 @@ data class UiState(
     val openStop: Int? = null,
     val plazaTipSeen: Boolean = true,
     val voiceMuted: Boolean = false,
+    /** Last digit of the user's plate, for number coding on EDSA. Null if not set. */
+    val plateDigit: Int? = null,
     val message: String? = null,
     val tollDataUpdated: String = "",
 ) {
@@ -117,10 +138,17 @@ class MainViewModel(private val app: AppContainer) : ViewModel() {
     private var lastFix: Fix? = null
     /** Plazas already announced, by system and plaza id, so a reroute doesn't repeat an alert. */
     private val alertedStops = HashSet<String>()
+    /** The user switched EDSA on or off themselves: then number coding doesn't switch it off again. */
+    private var edsaChosen = false
 
     init {
         viewModelScope.launch { app.settings.vehicleClass.collect { v -> _state.update { it.copy(vehicle = v) }; recalcTolls() } }
         viewModelScope.launch { app.settings.plazaTipSeen.collect { seen -> _state.update { it.copy(plazaTipSeen = seen) } } }
+        viewModelScope.launch {
+            app.settings.plateDigit.collect { d ->
+                _state.update { s -> s.copy(plateDigit = d, routes = s.routes.map { it.copy(codingNote = codingNote(it.raw, d)) }) }
+            }
+        }
         viewModelScope.launch {
             app.settings.voiceMuted.collect { muted ->
                 app.voice.muted = muted
@@ -157,13 +185,17 @@ class MainViewModel(private val app: AppContainer) : ViewModel() {
         locationJob = viewModelScope.launch {
             app.location.updates().collect { fix ->
                 lastFix = fix
-                _state.update { it.copy(myLocation = fix.position) }
+                // GPS bearing is noise when standing still: keep the last one from when the car moved.
+                val heading = fix.bearing?.takeIf { (fix.speedMps ?: 0f) > 1.5f }
+                _state.update { it.copy(myLocation = fix.position, myBearing = heading ?: it.myBearing) }
                 updateFollow(fix)
             }
         }
     }
 
     fun setVehicle(v: VehicleClass) = viewModelScope.launch { app.settings.setVehicleClass(v) }
+
+    fun setPlateDigit(d: Int?) = viewModelScope.launch { app.settings.setPlateDigit(d) }
 
     fun edit(field: SearchField?) {
         _state.update { it.copy(editing = field, query = "", suggestions = emptyList()) }
@@ -179,12 +211,14 @@ class MainViewModel(private val app: AppContainer) : ViewModel() {
         searchJob = viewModelScope.launch {
             delay(300) // wait for the user to stop typing
             _state.update { it.copy(searching = true) }
-            val result = runCatching { app.geocoder.search(text.trim(), state.value.myLocation) }
+            // attempt, not runCatching: when the user types on, this search is cancelled, and that is not an error.
+            // (runCatching caught the cancellation and showed "Search unavailable: <coroutine> was cancelled".)
+            val result = attempt { app.geocoder.search(text.trim(), state.value.myLocation) }
             _state.update {
                 it.copy(
                     searching = false,
                     suggestions = result.getOrDefault(emptyList()),
-                    message = result.exceptionOrNull()?.let { e -> "Search unavailable: ${e.message}" },
+                    message = result.exceptionOrNull()?.let { e -> searchError(e) },
                 )
             }
         }
@@ -237,11 +271,16 @@ class MainViewModel(private val app: AppContainer) : ViewModel() {
     fun clearRoutes() {
         stopFollow()
         routeJob?.cancel()
-        _state.update { it.copy(to = null, routes = emptyList(), selected = 0, avoid = emptySet(), openStop = null, routing = false) }
+        edsaChosen = false
+        _state.update {
+            it.copy(to = null, routes = emptyList(), selected = 0, avoid = emptySet(), openStop = null, routing = false,
+                findingMore = false)
+        }
     }
 
     /** Switches an expressway on or off for every route option, and reroutes. */
     fun toggleAvoid(e: Expressway) {
+        if (e == Expressway.EDSA) edsaChosen = true
         _state.update { it.copy(avoid = if (e in it.avoid) it.avoid - e else it.avoid + e) }
         route(keepRoutes = true)
     }
@@ -259,27 +298,69 @@ class MainViewModel(private val app: AppContainer) : ViewModel() {
             _state.update { it.copy(message = "The road data is still being prepared.") }
             return
         }
-        val avoid = s.avoid
+        var avoid = s.avoid
         routeJob?.cancel()
         routeJob = viewModelScope.launch {
-            _state.update { it.copy(routing = true, routes = if (keepRoutes) it.routes else emptyList(), openStop = null) }
-            val result = runCatching { app.routeEngine.route(from, to.location, avoid) }
-            val routes = result.getOrDefault(emptyList()).map { RouteOption(it, tolls(it)) }
+            _state.update {
+                it.copy(routing = true, findingMore = false, routes = if (keepRoutes) it.routes else emptyList(), openStop = null)
+            }
+            var result = attempt { app.routeEngine.route(from, to.location, avoid) }
+            var codingMessage: String? = null
+            // Number coding: if the best route runs on EDSA while the user's plate is coded, look for one without
+            // EDSA, unless the user chose EDSA themselves. Keep the EDSA routes when there is no other way.
+            val digit = state.value.plateDigit
+            val best = result.getOrNull()?.firstOrNull()
+            if (digit != null && !edsaChosen && Expressway.EDSA !in avoid && best != null && codingNote(best, digit) != null) {
+                val without = attempt { app.routeEngine.route(from, to.location, avoid + Expressway.EDSA) }
+                if (without.getOrNull().orEmpty().isNotEmpty()) {
+                    result = without
+                    avoid = avoid + Expressway.EDSA
+                    codingMessage = "EDSA avoided: number coding for your plate (ending in $digit). Tap EDSA to use it anyway."
+                }
+            }
+            val raws = result.getOrDefault(emptyList())
+            val routes = raws.map(::option)
             _state.update {
                 it.copy(
                     routing = false,
                     routes = routes,
+                    avoid = avoid,
                     selected = 0,
                     message = when {
                         result.isFailure -> "Routing failed: ${result.exceptionOrNull()?.message}"
                         routes.isEmpty() && avoid.isNotEmpty() ->
                             "No route without ${avoid.joinToString(" and ") { e -> e.label }}. Switch one back on."
                         routes.isEmpty() -> "No route found. Both points must be on Luzon roads."
-                        else -> null
+                        else -> codingMessage
                     },
                 )
             }
+            // Then the options through other expressways, which take a few seconds more.
+            if (raws.isEmpty() || !state.value.canAvoid) return@launch
+            _state.update { it.copy(findingMore = true) }
+            val extra = attempt { app.routeEngine.alternatives(from, to.location, avoid, raws) }.getOrDefault(emptyList())
+            _state.update { it.copy(findingMore = false, routes = it.routes + extra.map(::option)) }
         }
+    }
+
+    private fun option(raw: RawRoute) =
+        RouteOption(raw, tolls(raw), codingNote = codingNote(raw, state.value.plateDigit))
+
+    /** "Coding on EDSA, 7–10 AM" if leaving now puts the car on EDSA during a coding window for its plate. */
+    private fun codingNote(raw: RawRoute, digit: Int?): String? {
+        val edsa = raw.edsaAlongM ?: return null
+        if (digit == null || raw.distanceM <= 0) return null
+        val now = LocalDateTime.now()
+        // Assume an even pace along the route: good enough to tell whether EDSA comes before or after 7 AM.
+        fun at(alongM: Double) = now.plusSeconds((raw.timeMs / 1000.0 * alongM / raw.distanceM).toLong())
+        val window = NumberCoding.conflict(digit, at(edsa.start), at(edsa.endInclusive)) ?: return null
+        return "Number coding on EDSA, ${NumberCoding.windowLabel(window)}"
+    }
+
+    private fun searchError(e: Throwable): String = when (e) {
+        is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException ->
+            "Search needs an internet connection. You can also long-press the map to drop a pin."
+        else -> "Search unavailable: ${e.message ?: e.javaClass.simpleName}"
     }
 
     private fun tolls(raw: RawRoute, drivenPoints: List<LatLon> = emptyList(), drivenFlags: BooleanArray = BooleanArray(0)): TollBreakdown =
@@ -328,6 +409,7 @@ class MainViewModel(private val app: AppContainer) : ViewModel() {
             nextStop = firstStop,
             nextStopInM = firstStop?.let { it.hit.alongRouteM - route.tollOffsetM },
             offRoute = false,
+            alongM = 0.0,
         )
     }
 
@@ -364,6 +446,7 @@ class MainViewModel(private val app: AppContainer) : ViewModel() {
                 offRoute = offRoute,
                 rerouting = current?.rerouting == true,
                 bearing = if (moving) fix.bearing!!.toDouble() else nav.routeBearing,
+                alongM = along,
             ))
         }
 
@@ -423,7 +506,9 @@ class MainViewModel(private val app: AppContainer) : ViewModel() {
         _state.update { it.copy(follow = it.follow?.copy(rerouting = true)) }
         app.voice.speak("Rerouting", interrupt = true)
         viewModelScope.launch {
-            val result = runCatching { app.routeEngine.route(fix.position, to.location, state.value.avoid, only = profile) }
+            val result = attempt {
+                app.routeEngine.route(fix.position, to.location, state.value.avoid, only = profile, prefer = old.raw.prefer)
+            }
             val raw = result.getOrNull()?.firstOrNull()
             if (raw == null || state.value.follow == null) {
                 _state.update { it.copy(follow = it.follow?.copy(rerouting = false)) }
@@ -439,7 +524,7 @@ class MainViewModel(private val app: AppContainer) : ViewModel() {
             var offset = 0.0
             val all = points + raw.points.first()
             for (i in 1 until all.size) offset += Geo.distanceM(all[i - 1], all[i])
-            val option = RouteOption(raw, tolls(raw, points, flags), points, flags, offset)
+            val option = RouteOption(raw, tolls(raw, points, flags), points, flags, offset, codingNote(raw, state.value.plateDigit))
             beginGuidance(option)
             offRouteFixes = 0
             _state.update { s ->
@@ -464,13 +549,23 @@ class MainViewModel(private val app: AppContainer) : ViewModel() {
         )
         out.getOrPut(fastest) { mutableListOf() } += "Fastest"
         // A route with an unknown fee can't be called the cheapest: its total leaves that fee out.
-        val known = routes.indices.filter { !routes[it].toll.hasUnknownFees }
+        val known = routes.indices.filter { !routes[it].feeUnknown }
         val cheapest = known.minByOrNull { routes[it].toll.total }
         if (cheapest != null && routes[cheapest].toll.total < routes[fastest].toll.total) {
             out.getOrPut(cheapest) { mutableListOf() } += "Cheapest"
         }
         return out
     }
+
+    /** Like runCatching, but lets cancellation through: a cancelled job must stop, not report an error. */
+    private suspend fun <T> attempt(block: suspend () -> T): Result<T> =
+        try {
+            Result.success(block())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
 
     private companion object {
         const val OFF_ROUTE_M = 50.0
