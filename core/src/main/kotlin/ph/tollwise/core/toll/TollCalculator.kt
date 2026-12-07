@@ -18,7 +18,19 @@ data class TollCharge(
     val alongRouteM: Double,
 )
 
-data class TollBreakdown(val charges: List<TollCharge>, val plazas: List<PlazaHit>) {
+/** How a plaza figures in the trip. In a closed system you take a ticket (or tap) at entry and pay at exit. */
+enum class StopRole { BARRIER, ENTRY, EXIT }
+
+/** A plaza where the driver actually stops or is charged, with the charge it belongs to. */
+data class TollStop(val hit: PlazaHit, val role: StopRole, val charge: TollCharge)
+
+data class TollBreakdown(
+    val charges: List<TollCharge>,
+    /** Every plaza within reach of the route, including ramps of a closed system that the route only drives past. */
+    val plazas: List<PlazaHit>,
+    /** Only the plazas that matter to the driver: barriers, and the entry and exit of each closed system. */
+    val stops: List<TollStop> = emptyList(),
+) {
     val total: Double get() = charges.sumOf { it.fee ?: 0.0 }
     val hasUnknownFees: Boolean get() = charges.any { it.fee == null }
     val hasEstimates: Boolean get() = charges.any { it.estimated }
@@ -43,6 +55,7 @@ class TollCalculator(private val data: TollDataset) {
     fun calculate(route: List<LatLon>, vehicle: VehicleClass, onTollRoad: BooleanArray? = null): TollBreakdown {
         if (route.size < 2) return TollBreakdown(emptyList(), emptyList())
         val hits = findPlazas(route, onTollRoad)
+        val stops = mutableListOf<TollStop>()
         val charges = hits.groupBy { it.system.id }.flatMap { (_, systemHits) ->
             val system = systemHits.first().system
             when (system.type) {
@@ -54,7 +67,7 @@ class TollCalculator(private val data: TollDataset) {
                         fee = system.barrierFees[hit.plaza.id]?.getOrNull(vehicle.index)?.takeIf { it >= 0 },
                         estimated = system.estimated,
                         alongRouteM = hit.alongRouteM,
-                    )
+                    ).also { stops += TollStop(hit, StopRole.BARRIER, it) }
                 }
 
                 SystemType.CLOSED -> {
@@ -69,26 +82,27 @@ class TollCalculator(private val data: TollDataset) {
                         }) {
                         emptyList()
                     } else if (entry === exit) {
-                        listOf(
-                            TollCharge(system.expressway, system.rfid, "${entry.plaza.name} (exit not detected)",
-                                null, system.estimated, entry.alongRouteM)
-                        )
+                        val charge = TollCharge(system.expressway, system.rfid, "${entry.plaza.name} (exit not detected)",
+                            null, system.estimated, entry.alongRouteM)
+                        stops += TollStop(entry, StopRole.ENTRY, charge)
+                        listOf(charge)
                     } else {
-                        listOf(
-                            TollCharge(
-                                expressway = system.expressway,
-                                rfid = system.rfid,
-                                description = "${entry.plaza.name} → ${exit.plaza.name}",
-                                fee = closedFare(system, entry.plaza.id, exit.plaza.id, vehicle),
-                                estimated = system.estimated,
-                                alongRouteM = entry.alongRouteM,
-                            )
+                        val charge = TollCharge(
+                            expressway = system.expressway,
+                            rfid = system.rfid,
+                            description = "${entry.plaza.name} → ${exit.plaza.name}",
+                            fee = closedFare(system, entry.plaza.id, exit.plaza.id, vehicle),
+                            estimated = system.estimated,
+                            alongRouteM = entry.alongRouteM,
                         )
+                        stops += TollStop(entry, StopRole.ENTRY, charge)
+                        stops += TollStop(exit, StopRole.EXIT, charge)
+                        listOf(charge)
                     }
                 }
             }
         }.sortedBy { it.alongRouteM }
-        return TollBreakdown(charges, hits)
+        return TollBreakdown(charges, hits, stops.sortedBy { it.hit.alongRouteM })
     }
 
     private fun closedFare(system: TollSystem, from: String, to: String, vehicle: VehicleClass): Double? {

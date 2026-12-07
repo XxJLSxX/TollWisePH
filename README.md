@@ -10,8 +10,11 @@ Pick a destination and TollWise shows up to three routes side by side: the faste
 
 - **Three route profiles**: *Fastest*, *Expressway* and *No toll*. Routes that come out identical are merged.
 - **Toll estimates** for Class 1, 2 and 3 vehicles, from curated toll rate matrices. When a fare is unknown, the app says so instead of showing ₱0.
+- **Choose your expressways**: switch Skyway, SLEX, STAR, NLEX, SCTEX, TPLEX, CAVITEX, CALAX and others on or off, and every route option avoids the ones you turned off. For example, switch SLEX off to take Skyway instead.
+- **Toll plazas on the map**: yellow dots mark the plazas where you pay. Tap one for its fee and which RFID (Easytrip or Autosweep) to use.
+- **Turn-by-turn navigation** with English voice prompts, a heading-up map, automatic rerouting when you leave the route, and arrival detection.
+- **Toll plaza alerts**: a notification and a voice prompt before each plaza, with the fee and RFID.
 - **Offline routing** with [GraphHopper](https://www.graphhopper.com/) on an OpenStreetMap graph that ships inside the app.
-- **Follow mode**: the app tracks your progress along the chosen route.
 - **Map** by [MapLibre](https://maplibre.org/) with [OpenFreeMap](https://openfreemap.org/) tiles.
 - **Place search** with [Photon](https://photon.komoot.io/).
 
@@ -21,10 +24,11 @@ NLEX + SCTEX, SLEX + Skyway 1/2 + MCX, Skyway Stage 3, STAR, TPLEX, CAVITEX and 
 
 ## Install
 
-Download `app-release.apk` from the [Releases](../../releases) page, open it on your phone and allow installs from that source. Requirements:
+Download the latest `TollWisePH-vX.Y.Z.apk` from the [Releases](../../releases) page, open it on your phone and allow installs from that source. Versions follow [semantic versioning](https://semver.org/). Requirements:
 
 - Android 8.0 (API 26) or newer
-- About 230 MB for the APK, plus about 400 MB free space for the routing graph, which is unpacked on first launch
+- About 245 MB for the APK, plus about 400 MB free space for the routing graph, which is unpacked on first launch
+- Navigation runs while the app is open (the screen stays on). It does not keep guiding in the background.
 
 The APK is signed with a debug key and is meant for personal sideloading.
 
@@ -56,7 +60,7 @@ The toolchain is self-contained: the JDK 21, Android SDK and Gradle caches live 
 
 # 3. Test and build the app
 .\gradlew.bat :core:test
-.\gradlew.bat :app:assembleRelease                 # -> app\build\outputs\apk\release\
+.\gradlew.bat :app:assembleRelease                 # -> releases\TollWisePH-v<version>.apk (the 5 newest are kept)
 ```
 
 The `.devenv/` folder, the OSM data and the built graph are **not** in this repository because of their size. You need to provide a JDK 21 and an Android SDK yourself, or point `env.ps1` at your own installation.

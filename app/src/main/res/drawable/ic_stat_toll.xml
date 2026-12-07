@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Notification icon: a toll booth with a raised barrier arm. Status bar icons must be single-colour. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- booth -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M3,9h6v12H3z M4,4h4l1,4H3z" />
+    <!-- barrier arm, raised -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M9.6,14.2l10.9,-6.3l0.8,1.4l-10.9,6.3z" />
+    <!-- road -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M10,20h11v1.5H10z" />
+</vector>

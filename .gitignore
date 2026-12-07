@@ -11,6 +11,8 @@ build/
 local.properties
 *.apk
 *.aab
+# Archived release APKs (last 5 versions, see app/build.gradle.kts). Too big for git: publish as GitHub Releases.
+/releases/
 
 # Local Claude Code hook log (contains local paths and session IDs)
 .claude/codediff.txt

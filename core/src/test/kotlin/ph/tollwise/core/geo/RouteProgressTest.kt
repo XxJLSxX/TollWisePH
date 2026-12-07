@@ -24,6 +24,15 @@ class RouteProgressTest {
         assertEquals(215.0, p.offRouteM, 10.0)
     }
 
+    @Test fun `driven part ends at the current spot`() {
+        val d = progress.driven(1_668.0) // halfway along the second segment (each ~1112 m)
+        assertEquals(3, d.points.size)
+        assertEquals(2, d.segments)
+        assertEquals(14.515, d.points.last().lat, 0.0002)
+        assertEquals(route[0], progress.driven(0.0).points.last())
+        assertEquals(route.size, progress.driven(99_999.0).points.size)
+    }
+
     @Test fun `hint stops a looping route from jumping back`() {
         // Out to the north end and back again along the same line.
         val loop = RouteProgress(route + route.reversed().drop(1))

@@ -1,6 +1,7 @@
 package ph.tollwise.ui
 
 import android.graphics.Color
+import android.graphics.RectF
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +45,8 @@ private const val SRC_PLAZAS = "plazas"
 private const val SRC_ENDS = "endpoints"
 private const val SRC_ME = "my-location"
 private const val BLUE = "#0B5FFF"
+/** Toll plaza dots. MainScreen's legend uses the same colour. */
+const val PLAZA_YELLOW = "#FFC629"
 
 /**
  * MapLibre map that draws the route options, the selected route, its toll plazas and the trip endpoints.
@@ -55,7 +58,10 @@ fun MapLibreView(
     state: UiState,
     locationEnabled: Boolean,
     cameraRequest: Int,
+    /** Fraction of the map height covered by the bottom panel, so a fitted route stays visible above it. */
+    bottomCover: Float,
     onLongPress: (LatLon) -> Unit,
+    onStopClick: (Int?) -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -63,6 +69,7 @@ fun MapLibreView(
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var style by remember { mutableStateOf<Style?>(null) }
     val longPress by rememberUpdatedState(onLongPress)
+    val stopClick by rememberUpdatedState(onStopClick)
 
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -77,10 +84,21 @@ fun MapLibreView(
         lifecycle.addObserver(observer)
         mapView.getMapAsync { m ->
             map = m
-            m.uiSettings.isCompassEnabled = true
+            // No compass: route overviews are always north-up, and navigation is heading-up with its own banner
+            // where the compass would sit.
+            m.uiSettings.isCompassEnabled = false
             m.uiSettings.isAttributionEnabled = true
             m.cameraPosition = CameraPosition.Builder().target(LatLng(14.5995, 120.9842)).zoom(10.0).build() // Manila
             m.addOnMapLongClickListener { p -> longPress(LatLon(p.latitude, p.longitude)); true }
+            // Tapping a toll plaza dot opens its details. The dots are small, so accept taps a finger-width away.
+            m.addOnMapClickListener { p ->
+                val pt = m.projection.toScreenLocation(p)
+                val r = 28f * context.resources.displayMetrics.density
+                val hit = m.queryRenderedFeatures(RectF(pt.x - r, pt.y - r, pt.x + r, pt.y + r), "plaza-dot")
+                    .firstOrNull()?.getNumberProperty("idx")?.toInt()
+                stopClick(hit)
+                hit != null
+            }
             m.setStyle(Style.Builder().fromUri(STYLE_URL)) { s ->
                 addRouteLayers(s)
                 style = s
@@ -103,10 +121,12 @@ fun MapLibreView(
         s.getSourceAs<GeoJsonSource>(SRC_SELECTED)?.setGeoJson(FeatureCollection.fromFeatures(
             listOfNotNull(selected?.let { Feature.fromGeometry(line(it.raw.points)) })
         ))
+        // Only the plazas where the driver stops or pays, not every ramp the route drives past.
         s.getSourceAs<GeoJsonSource>(SRC_PLAZAS)?.setGeoJson(FeatureCollection.fromFeatures(
-            selected?.toll?.plazas.orEmpty().map { hit ->
-                Feature.fromGeometry(Point.fromLngLat(hit.plaza.lon, hit.plaza.lat)).apply {
-                    addStringProperty("name", "${hit.system.expressway} ${hit.plaza.name}")
+            selected?.toll?.stops.orEmpty().mapIndexed { i, stop ->
+                Feature.fromGeometry(Point.fromLngLat(stop.hit.plaza.lon, stop.hit.plaza.lat)).apply {
+                    addNumberProperty("idx", i)
+                    addStringProperty("name", stop.hit.plaza.name)
                 }
             }
         ))
@@ -120,8 +140,9 @@ fun MapLibreView(
     }
 
     // Blue dot for the user's position, fed from the app's own GPS fixes; while following, keep the
-    // camera on the user. Keyed on the style too, so a fix that arrived before the dot was ready still shows.
-    LaunchedEffect(s, locationEnabled, state.myLocation, state.follow != null) {
+    // camera on the user, heading-up. Keyed on the style too, so a fix that arrived before the dot was ready still shows.
+    val following = state.follow != null
+    LaunchedEffect(s, locationEnabled, state.myLocation, following, cameraRequest) {
         val m = map ?: return@LaunchedEffect
         if (s == null) return@LaunchedEffect
         val loc = state.myLocation.takeIf { locationEnabled }
@@ -129,14 +150,21 @@ fun MapLibreView(
             listOfNotNull(loc?.let { Feature.fromGeometry(Point.fromLngLat(it.lon, it.lat)) })
         ))
         if (loc == null) return@LaunchedEffect
-        if (state.follow != null) {
-            m.animateCamera(
-                CameraUpdateFactory.newCameraPosition(
-                    CameraPosition.Builder().target(LatLng(loc.lat, loc.lon)).zoom(16.0).tilt(45.0).build()
-                ),
-                800,
-            )
-        }
+        val f = state.follow ?: return@LaunchedEffect
+        // The user sits in the lower part of the screen, so more of the road ahead is visible.
+        val h = mapView.height.toDouble().coerceAtLeast(1.0)
+        m.animateCamera(
+            CameraUpdateFactory.newCameraPosition(
+                CameraPosition.Builder()
+                    .target(LatLng(loc.lat, loc.lon))
+                    .zoom(if (f.next?.onExpressway == true || f.nextInM > 2000) 15.0 else 16.5)
+                    .tilt(50.0)
+                    .bearing(f.bearing)
+                    .padding(0.0, h * 0.35, 0.0, 0.0)
+                    .build()
+            ),
+            900,
+        )
     }
 
     // Camera moves: fit the selected route, or centre on the user.
@@ -146,11 +174,12 @@ fun MapLibreView(
         val route = state.selectedRoute
         if (route != null && route.raw.points.size >= 2) {
             val bounds = LatLngBounds.Builder().includes(route.raw.points.map { LatLng(it.lat, it.lon) }).build()
-            // Keep the route clear of the search card (top) and the route cards (bottom half).
+            // Flat and north-up (follow mode leaves the map tilted), clear of the search card (top) and the
+            // route panel (bottom).
             val h = mapView.height.coerceAtLeast(1)
-            // Flat and north-up (follow mode leaves the map tilted), clear of the cards.
             m.animateCamera(
-                CameraUpdateFactory.newLatLngBounds(bounds, 0.0, 0.0, 80, (h * 0.2).toInt(), 80, (h * 0.55).toInt()),
+                // Top: below the search card and the toll plaza legend.
+                CameraUpdateFactory.newLatLngBounds(bounds, 0.0, 0.0, 80, (h * 0.27).toInt(), 80, (h * (bottomCover + 0.04f)).toInt()),
                 600,
             )
         } else if (cameraRequest > 0) {
@@ -188,19 +217,23 @@ private fun addRouteLayers(s: Style) {
         PropertyFactory.lineJoin(Property.LINE_JOIN_ROUND),
     ))
     s.addLayer(CircleLayer("plaza-dot", SRC_PLAZAS).withProperties(
-        PropertyFactory.circleColor("#FFC629"),
-        PropertyFactory.circleRadius(7f),
+        PropertyFactory.circleColor(PLAZA_YELLOW),
+        PropertyFactory.circleRadius(8f),
         PropertyFactory.circleStrokeColor("#1F2937"),
         PropertyFactory.circleStrokeWidth(2f),
     ))
+    // Plaza names, always drawn: there are only a few, and without them the dots mean nothing.
     s.addLayer(SymbolLayer("plaza-label", SRC_PLAZAS).withProperties(
+        PropertyFactory.textAllowOverlap(true),
+        PropertyFactory.textIgnorePlacement(true),
         PropertyFactory.textField(Expression.get("name")),
         PropertyFactory.textSize(12f),
-        PropertyFactory.textOffset(arrayOf(0f, 1.4f)),
+        // A font the OpenFreeMap style serves glyphs for; any other name draws empty boxes.
+        PropertyFactory.textFont(arrayOf("Noto Sans Regular")),
+        PropertyFactory.textOffset(arrayOf(0f, 1.5f)),
         PropertyFactory.textColor("#1F2937"),
         PropertyFactory.textHaloColor("#FFFFFF"),
-        PropertyFactory.textHaloWidth(1.5f),
-        PropertyFactory.textOptional(true),
+        PropertyFactory.textHaloWidth(2f),
     ))
     s.addLayer(CircleLayer("endpoint-dot", SRC_ENDS).withProperties(
         PropertyFactory.circleRadius(8f),

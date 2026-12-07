@@ -1,6 +1,8 @@
 package ph.tollwise.core.routing
 
+import com.graphhopper.GHRequest
 import com.graphhopper.GraphHopper
+import com.graphhopper.util.Parameters
 import com.graphhopper.routing.WeightingFactory
 import com.graphhopper.routing.ev.BooleanEncodedValue
 import com.graphhopper.routing.ev.DecimalEncodedValue
@@ -17,7 +19,18 @@ import com.graphhopper.util.EdgeIteratorState
  * Car weighting for the three [RouteProfile]s. It mirrors what GraphHopper's CustomWeighting computes:
  * weight = seconds / priority + distance * distanceInfluence.
  */
-class TollWiseWeighting(private val profile: RouteProfile, em: EncodingManager) : Weighting {
+class TollWiseWeighting(
+    private val profile: RouteProfile,
+    em: EncodingManager,
+    /** Expressways to stay off. Needs [edgeExpressways]; only possible without CH (LM routing). */
+    avoid: Set<Expressway> = emptySet(),
+    private val edgeExpressways: EdgeExpressways? = null,
+) : Weighting {
+
+    /** Indexed by [Expressway.code]: true if edges of that expressway are blocked. Null when nothing is avoided. */
+    private val blocked: BooleanArray? =
+        if (avoid.isEmpty() || edgeExpressways == null) null
+        else BooleanArray(256).also { b -> avoid.forEach { b[it.code] = true } }
 
     private val access: BooleanEncodedValue = em.getBooleanEncodedValue(VehicleAccess.key("car"))
     private val speed: DecimalEncodedValue = em.getDecimalEncodedValue(VehicleSpeed.key("car"))
@@ -48,6 +61,8 @@ class TollWiseWeighting(private val profile: RouteProfile, em: EncodingManager) 
     override fun calcMinWeightPerDistance(): Double = 1.0 / (maxSpeedKmh / SPEED_CONV) + DISTANCE_INFLUENCE
 
     override fun calcEdgeWeight(edge: EdgeIteratorState, reverse: Boolean): Double {
+        // Virtual edges (the snapped start and end) have ids past the array and are never blocked.
+        if (blocked != null && blocked[edgeExpressways!!.code(edge.edge)]) return Double.POSITIVE_INFINITY
         val prio = priority(edge, reverse)
         if (prio == 0.0) return Double.POSITIVE_INFINITY
         val s = seconds(edge, reverse)
@@ -71,10 +86,34 @@ class TollWiseWeighting(private val profile: RouteProfile, em: EncodingManager) 
     }
 }
 
+/**
+ * Adds the avoid list to a request. CH can only route with the weighting it was prepared for, so a request that
+ * avoids anything turns CH off and runs on landmarks (LM) instead: slower (about a second), but flexible.
+ */
+fun GHRequest.applyAvoid(avoid: Set<Expressway>): GHRequest {
+    if (avoid.isEmpty()) return this
+    putHint(Parameters.CH.DISABLE, true)
+    putHint(TollWiseHopper.AVOID_HINT, avoid.joinToString(",") { it.name })
+    return this
+}
+
 /** GraphHopper that uses [TollWiseWeighting] for every profile. Use this class on both the PC and the phone. */
 open class TollWiseHopper : GraphHopper() {
+
+    /** Per-edge expressway ids, loaded on first use. Null for a graph built before the file existed. */
+    val edgeExpressways: EdgeExpressways? by lazy { EdgeExpressways.load(java.io.File(graphHopperLocation)) }
+
     override fun createWeightingFactory(): WeightingFactory =
-        WeightingFactory { profile, _, _ -> TollWiseWeighting(RouteProfile.fromId(profile.name), encodingManager) }
+        WeightingFactory { profile, hints, _ ->
+            val avoid = Expressway.parseList(hints.getString(AVOID_HINT, ""))
+            TollWiseWeighting(RouteProfile.fromId(profile.name), encodingManager, avoid,
+                if (avoid.isEmpty()) null else edgeExpressways)
+        }
+
+    companion object {
+        /** Request hint: comma-separated [Expressway] names to avoid. Set "ch.disable" too, so the request uses LM. */
+        const val AVOID_HINT = "avoid_expressways"
+    }
 
     /**
      * GraphHopper's own check rejects a profile that has a custom model with a non-custom weighting,

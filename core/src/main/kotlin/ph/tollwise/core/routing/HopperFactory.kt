@@ -1,6 +1,5 @@
 package ph.tollwise.core.routing
 
-import com.graphhopper.GraphHopper
 import com.graphhopper.GraphHopperConfig
 import java.io.File
 
@@ -16,7 +15,7 @@ object HopperFactory {
      * @param osmFile the OSM extract to import, or null to only load an existing graph
      * @param memoryMapped true on the phone: the graph files are memory-mapped, not copied into the Java heap
      */
-    fun create(graphDir: File, osmFile: File? = null, memoryMapped: Boolean = false): GraphHopper {
+    fun create(graphDir: File, osmFile: File? = null, memoryMapped: Boolean = false): TollWiseHopper {
         val config = GraphHopperConfig()
             .putObject("graph.location", graphDir.absolutePath)
             .putObject("graph.encoded_values", Profiles.ENCODED_VALUES)
@@ -25,7 +24,9 @@ object HopperFactory {
             .putObject("graph.dataaccess.default_type", if (memoryMapped) "MMAP" else "RAM_STORE")
             .setProfiles(Profiles.graphHopperProfiles())
             .setCHProfiles(Profiles.chProfiles())
+            .setLMProfiles(Profiles.lmProfiles())
+            .putObject("prepare.lm.landmarks", Profiles.LANDMARKS)
         if (osmFile != null) config.putObject("datareader.file", osmFile.absolutePath)
-        return TollWiseHopper().init(config)
+        return TollWiseHopper().apply { init(config) }
     }
 }

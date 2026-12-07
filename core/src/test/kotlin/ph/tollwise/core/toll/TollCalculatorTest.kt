@@ -86,6 +86,14 @@ class TollCalculatorTest {
         assertTrue(!result.hasUnknownFees)
     }
 
+    @Test fun `stops are the barrier plus the closed entry and exit, not the ramps passed in between`() {
+        val result = calc.calculate(northbound(14.55, 14.95), VehicleClass.CLASS_1)
+        assertEquals(4, result.plazas.size) // Barrier One, Alpha, Bravo, Charlie
+        assertEquals(listOf("Barrier One", "Alpha", "Charlie"), result.stops.map { it.hit.plaza.name })
+        assertEquals(listOf(StopRole.BARRIER, StopRole.ENTRY, StopRole.EXIT), result.stops.map { it.role })
+        assertEquals(90.0, result.stops.last().charge.fee!!, 0.001)
+    }
+
     @Test fun `plaza just outside radius is not counted`() {
         // About 100 m east of the barrier plaza, outside the default 60 m radius.
         val result = calc.calculate(northbound(14.55, 14.65, lon = 121.00093), VehicleClass.CLASS_1)
